@@ -38,7 +38,7 @@ export default function LedgerDemo() {
                 <tr key={r.code} className="border-t border-line/70 align-top">
                   <th scope="row" className="py-3 pr-2 font-normal">
                     <span className="font-semibold text-ink">{r.code}</span>
-                    <span className="mt-0.5 block max-w-[16ch] truncate font-sans text-xs text-muted">{r.label}</span>
+                    <span className="mt-0.5 block max-w-[18ch] font-sans text-xs leading-snug text-muted">{r.label}</span>
                   </th>
                   <td className="py-3 pr-2 text-right text-ink">{money(r.billed)}</td>
                   <td className="py-3 pr-2 text-right text-ink-soft">{money(r.ref)}</td>

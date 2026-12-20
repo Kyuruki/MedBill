@@ -54,10 +54,22 @@ function errorText(err, fallback) {
   return err instanceof TypeError ? NETWORK_MESSAGE : fallback;
 }
 
+// "about 18 minutes" from a Retry-After in seconds; null when there isn't one.
+function waitText(retryAfter) {
+  const seconds = Number(retryAfter);
+  if (!Number.isFinite(seconds) || seconds <= 0) return null;
+  if (seconds < 90) return "about a minute";
+  return `about ${Math.ceil(seconds / 60)} minutes`;
+}
+
 async function readError(response, fallback) {
   if (response.status === 413) return userError(TOO_LARGE_MESSAGE);
   const body = await response.json().catch(() => null);
-  return userError(body?.detail || fallback);
+  const message = body?.detail || fallback;
+  // A limit message should say when it lifts. Limits count per network address, so
+  // other people on the same Wi-Fi share them.
+  const wait = response.status === 429 ? waitText(response.headers.get("Retry-After")) : null;
+  return userError(wait ? `${message} You can try again in ${wait}. (Limits are per network, so others on your Wi-Fi count too.)` : message);
 }
 
 const LINK = "font-medium text-brand-700 underline underline-offset-2 hover:text-brand-900";
@@ -309,7 +321,7 @@ export default function Analyzer() {
               tabIndex={-1}
               className="scroll-mt-24 text-2xl font-semibold tracking-tight text-ink outline-none"
             >
-              {sample ? "Sample results" : "Your results"}
+              {sample ? "Sample results" : summary.total ? "Your results" : "No billing lines found"}
             </h2>
             {sample && (
               <Callout tone="warn" className="mt-3 max-w-2xl">

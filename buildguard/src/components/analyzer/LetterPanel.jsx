@@ -134,7 +134,8 @@ export default function LetterPanel({
 
             <p className="mt-4 max-w-prose text-xs text-muted">
               Drafting sends the codes, amounts, units and anything you type above to Anthropic's Claude, which writes
-              the letter. Nothing is stored. You can draft up to 5 letters an hour.
+              the letter. Nothing is stored. You can draft up to 5 letters an hour from
+              one network.
             </p>
 
             <div className="mt-4">

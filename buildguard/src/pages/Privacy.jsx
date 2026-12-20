@@ -57,7 +57,8 @@ export default function Privacy() {
             </li>
             <li>
               <strong className="font-semibold text-ink">Your IP address</strong> — seen in transit by the host, and
-              used only to enforce rate limits, as described below.
+              used only to enforce rate limits. It is never stored as-is: only a one-way scrambled form
+              is kept, briefly, as described below.
             </li>
           </ul>
         </Section>

@@ -436,3 +436,21 @@ test("an empty result says nothing was found, not 'complete'", async ({ page }) 
   await expect(page.getByText("We couldn't find any billing lines in that file.")).toBeVisible();
   await expect(page.getByText(/Analysis complete/)).toHaveCount(0);
 });
+
+test("a rate-limit message says how long to wait", async ({ page }) => {
+  mockApi(page, "analyze", { json: ANALYZE_OK });
+  await page.route("**/api/generate-letter", (r) =>
+    r.fulfill({ status: 429, headers: { "Retry-After": "1089" }, json: { detail: "You've reached the dispute-letter limit for now. Please try again later." } }),
+  );
+  await upload(page);
+  await page.getByRole("button", { name: "Analyze bill" }).click();
+  await page.getByRole("button", { name: "Generate dispute letter" }).click();
+  await expect(page.getByRole("alert").filter({ hasText: "limit" })).toContainText("You can try again in about 19 minutes.");
+});
+
+test("an empty result is headed as such, not 'Your results'", async ({ page }) => {
+  mockApi(page, "analyze", { json: { status: "ok", request_id: "e2e", line_items: [], line_items_found: 0 } });
+  await upload(page);
+  await page.getByRole("button", { name: "Analyze bill" }).click();
+  await expect(page.getByRole("heading", { name: "No billing lines found" })).toBeFocused();
+});
