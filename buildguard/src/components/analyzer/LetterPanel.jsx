@@ -111,7 +111,8 @@ export default function LetterPanel({
           <>
             <p className="mt-2 max-w-prose text-sm text-ink-soft">
               Fill in what you have, or leave fields blank and the letter uses placeholders you can edit afterwards. The
-              letter only argues charges we verified at 2× or more of the CMS reference rate.
+              letter includes only charges at 2× the CMS reference rate or more (Above and Far above), and asks the
+              provider to explain or adjust them.
             </p>
 
             <div className="mt-5 grid gap-4 sm:grid-cols-2">
@@ -157,7 +158,9 @@ export default function LetterPanel({
           <div className="hidden whitespace-pre-wrap text-[11pt] leading-relaxed text-black print:block">{letter}</div>
 
           <div className="mt-3 flex flex-wrap items-center gap-3 print:hidden">
-            <Button type="button" variant="secondary" onClick={copy}>Copy</Button>
+            <Button type="button" variant="secondary" onClick={copy}>
+              {copyMsg.startsWith("Copied") ? "Copied ✓" : "Copy"}
+            </Button>
             <Button type="button" variant="secondary" onClick={download}>Download .txt</Button>
             <Button type="button" variant="secondary" onClick={() => window.print()}>Print</Button>
             <span

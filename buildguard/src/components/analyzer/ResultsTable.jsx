@@ -34,14 +34,59 @@ function rowStatus(li) {
 
 // Highest multiple first so the rows worth reading are on top; unverified rows last.
 // Stable sort keeps bill order among equals.
+// Sorted on the multiple as first returned (base_multiple when units were edited), so a
+// row doesn't jump while someone is typing in its Units box.
 function sortForDisplay(lineItems) {
-  const key = (li) => (li.found_in_fee_schedule && li.overcharge_multiple != null ? li.overcharge_multiple : -1);
-  return [...lineItems].sort((a, b) => key(b) - key(a));
+  const key = (li) => {
+    const m = li.base_multiple !== undefined ? li.base_multiple : li.overcharge_multiple;
+    return li.found_in_fee_schedule && m != null ? m : -1;
+  };
+  return lineItems.map((li, index) => ({ ...li, index })).sort((a, b) => key(b) - key(a));
+}
+
+function UnitsInput({ li, onUnits, label }) {
+  return (
+    <input
+      type="number"
+      inputMode="numeric"
+      min={1}
+      max={999}
+      defaultValue={li.units || 1}
+      aria-label={label}
+      onChange={(e) => {
+        const n = Number(e.target.value);
+        if (Number.isInteger(n) && n >= 1 && n <= 999) onUnits(li.index, n);
+      }}
+      className="tnums w-16 rounded-md border border-line bg-paper px-2 py-1 text-right font-mono text-sm text-ink focus-visible:border-brand-500"
+    />
+  );
+}
+
+const LEGEND = [
+  ["near", "under 2×. Typical: private insurers pay about 2 to 2.5× Medicare on average."],
+  ["above", "2× to 5×. Higher than average; reasonable to ask about."],
+  ["far", "5× or more. An outlier worth questioning."],
+  ["unverified", "code not in the CMS data, so not checked."],
+];
+
+function Legend() {
+  return (
+    <details className="rounded-[var(--radius-card)] border border-line px-4 py-3 text-sm text-ink-soft" open>
+      <summary className="cursor-pointer font-medium text-ink">What the labels mean</summary>
+      <ul className="mt-3 space-y-2">
+        {LEGEND.map(([status, text]) => (
+          <li key={status} className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+            <StatusBadge status={status} />
+            <span>{text}</span>
+          </li>
+        ))}
+      </ul>
+    </details>
+  );
 }
 
 // The reference for a line is the per-unit rate times its units.
 const referenceText = (li) => (li.medicare_rate != null ? money(li.medicare_rate * (li.units || 1)) : "-");
-const unitsText = (li) => (li.units > 1 ? `${li.units} units` : null);
 
 const multipleText = (li) => (li.overcharge_multiple != null ? `${li.overcharge_multiple.toFixed(2)}×` : null);
 
@@ -85,10 +130,12 @@ function EmptyState({ onRetry, onManual }) {
   );
 }
 
-export default function ResultsTable({ lineItems, summary, onRetry, onManual }) {
+export default function ResultsTable({ lineItems, summary, onRetry, onManual, onUnits }) {
   if (!lineItems.length) return <EmptyState onRetry={onRetry} onManual={onManual} />;
 
   const rows = sortForDisplay(lineItems).map((li) => ({ li, status: rowStatus(li) }));
+  const unitsCell = (li) =>
+    onUnits ? <UnitsInput li={li} onUnits={onUnits} label={`Units for ${li.code}`} /> : <span>{li.units || 1}</span>;
 
   return (
     <div className="space-y-6">
@@ -96,25 +143,24 @@ export default function ResultsTable({ lineItems, summary, onRetry, onManual }) 
         <Stat label="Total charged" value={money(summary.totalCharged)} />
         <Stat
           label="Highest vs. reference"
-          value={summary.maxMultiple ? `${summary.maxMultiple.toFixed(1)}×` : "-"}
+          value={summary.maxMultiple ? `${summary.maxMultiple.toFixed(2)}×` : "-"}
           tone={summary.maxMultiple >= 5 ? "flag" : "ink"}
         />
         <Stat label="Codes we could check" value={`${summary.verifiedCount} / ${summary.total}`} />
       </dl>
 
+      <Legend />
+
       {/* Phones: one card per line, so the multiple and status are visible without
           scrolling sideways. display:none keeps only one layout in the a11y tree. */}
       <ul aria-label="Line items compared to CMS Medicare reference rates" className="space-y-3 sm:hidden">
-        {rows.map(({ li, status }, i) => (
+        {rows.map(({ li, status }) => (
           <li
-            key={i}
+            key={li.index}
             className={`rounded-[var(--radius-card)] border p-4 ${status === "far" ? "border-flag/30 bg-flag-bg/40" : "border-line"}`}
           >
             <div className="flex items-center justify-between gap-3">
-              <span className="font-mono text-base font-semibold text-ink">
-                {li.code}
-                {unitsText(li) && <span className="ml-2 font-sans text-xs font-normal text-muted">{unitsText(li)}</span>}
-              </span>
+              <span className="font-mono text-base font-semibold text-ink">{li.code}</span>
               <StatusBadge status={status} />
             </div>
             <dl className="tnums mt-3 grid grid-cols-3 gap-2 font-mono text-sm">
@@ -131,6 +177,10 @@ export default function ResultsTable({ lineItems, summary, onRetry, onManual }) 
                 <dd className={status === "far" ? "font-semibold text-flag" : "text-ink"}>{multipleText(li) ?? "-"}</dd>
               </div>
             </dl>
+            <div className="mt-3 flex items-center gap-2 font-sans text-xs text-muted">
+              <span aria-hidden={onUnits ? "true" : undefined}>Units</span>
+              {unitsCell(li)}
+            </div>
           </li>
         ))}
       </ul>
@@ -142,14 +192,15 @@ export default function ResultsTable({ lineItems, summary, onRetry, onManual }) 
         tabIndex={0}
         className="hidden overflow-x-auto rounded-[var(--radius-card)] border border-line sm:block"
       >
-        <table className="w-full min-w-[36rem] border-collapse text-left">
+        <table className="w-full min-w-[40rem] border-collapse text-left">
           <caption className="sr-only">
-            Each billing code with the amount charged, the CMS Medicare reference rate, the charge as a multiple of that
-            rate, and its status, highest multiple first.
+            Each billing code with its units, the amount charged, the CMS Medicare reference rate for those units, the
+            charge as a multiple of that rate, and its status, highest multiple first.
           </caption>
           <thead>
             <tr className="border-b border-line bg-paper-2 text-xs uppercase tracking-wide text-muted">
               <th scope="col" className="px-4 py-3 font-medium">Code</th>
+              <th scope="col" className="px-4 py-3 text-right font-medium">Units</th>
               <th scope="col" className="px-4 py-3 text-right font-medium">Charged</th>
               <th scope="col" className="px-4 py-3 text-right font-medium">Medicare</th>
               <th scope="col" className="px-4 py-3 text-right font-medium">vs. reference</th>
@@ -157,12 +208,10 @@ export default function ResultsTable({ lineItems, summary, onRetry, onManual }) 
             </tr>
           </thead>
           <tbody className="tnums font-mono text-sm">
-            {rows.map(({ li, status }, i) => (
-              <tr key={i} className={status === "far" ? "bg-flag-bg/40" : ""}>
-                <th scope="row" className="border-t border-line px-4 py-3 font-semibold text-ink">
-                  {li.code}
-                  {unitsText(li) && <span className="ml-2 font-sans text-xs font-normal text-muted">{unitsText(li)}</span>}
-                </th>
+            {rows.map(({ li, status }) => (
+              <tr key={li.index} className={status === "far" ? "bg-flag-bg/40" : ""}>
+                <th scope="row" className="border-t border-line px-4 py-3 font-semibold text-ink">{li.code}</th>
+                <td className="border-t border-line px-4 py-2 text-right">{unitsCell(li)}</td>
                 <td className="border-t border-line px-4 py-3 text-right text-ink">{money(li.charged)}</td>
                 <td className="border-t border-line px-4 py-3 text-right text-ink-soft">{referenceText(li)}</td>
                 <td className="border-t border-line px-4 py-3 text-right">

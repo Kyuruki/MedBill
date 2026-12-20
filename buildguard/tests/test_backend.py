@@ -427,6 +427,12 @@ class TestBuildLetterUserContent:
     def test_no_letter_message_names_the_bar(self):
         assert "2x or more" in backend.NO_LETTER_MESSAGE
 
+    def test_letter_prompt_keeps_charges_factual(self):
+        # The UI calls 2-2.5x typical-ish; the letter must not label a 2.5x charge "significantly higher".
+        prompt = backend.LETTER_SYSTEM_PROMPT.lower()
+        assert "significantly above the reference rate" not in prompt
+        assert "do not call the charges excessive" in prompt
+
     def test_letter_prompt_forbids_a_letterhead(self):
         assert "letterhead" in backend.LETTER_SYSTEM_PROMPT.lower()
 

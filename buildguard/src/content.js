@@ -31,12 +31,12 @@ export const PROCESSORS = [
   {
     name: "Neon",
     role: "Database of published CMS reference rates",
-    data: "Holds no data from your bill. Also stores the rate-limit counters described below.",
+    data: "Holds no data from your bill. Also stores the rate-limit counters described above.",
   },
   {
     name: "Anthropic",
     role: "Drafts the letter, only if you ask for one",
-    data: "Receives the billing codes, amounts and CMS rates, plus any name you type. Never the bill image or the scanned text.",
+    data: "Receives the billing codes, amounts, units and CMS rates, plus anything you type into the letter form (name, provider, account number, statement date). Never the bill image or the scanned text.",
   },
 ];
 
@@ -91,9 +91,10 @@ export const DISCLAIMER =
 // Illustrative statement rows: the home-page ledger figure and the analyzer's
 // "Try a sample bill" both use these, so the demo and the sample always agree.
 export const SAMPLE_ROWS = [
-  { code: "99213", label: "Office visit, established patient", billed: 250.0, ref: 91.0 },
-  { code: "80053", label: "Comprehensive metabolic panel", billed: 210.0, ref: 11.6 },
-  { code: "36415", label: "Routine venipuncture", billed: 22.0, ref: 3.0 },
+  // ref = the live CY2026 CMS rate for each code, so the sample matches a real analysis.
+  { code: "99213", label: "Office visit, established patient", billed: 250.0, ref: 97.78 },
+  { code: "80053", label: "Comprehensive metabolic panel", billed: 210.0, ref: 10.56 },
+  { code: "36415", label: "Routine venipuncture", billed: 22.0, ref: 9.34 },
 ];
 
 // How-it-works steps, in order.
@@ -116,7 +117,7 @@ export const STEPS = [
   {
     n: "04",
     title: "See how each line compares",
-    body: "Every line shows what you were charged as a multiple of the Medicare reference rate. If charges sit well above it, generate a letter requesting a review.",
+    body: "Every line shows what you were charged as a multiple of the Medicare reference rate, labelled Near (under 2×), Above (2× to 5×) or Far above (5× or more). If any are 2× or more, you can draft a letter asking for a review.",
   },
 ];
 
@@ -127,11 +128,23 @@ export const FAQ = [
   },
   {
     q: "How should I read the multiple next to each line?",
-    a: "For each 5-digit CPT/HCPCS code, MedBill Analyzer divides the amount charged by the CMS Medicare reference rate for that code. Almost every US bill sits above the reference rate, so a multiple on its own is not a problem: negotiated commercial rates commonly run around two to three times Medicare. It is the far outliers, roughly five times and up, that are worth questioning. MedBill Analyzer only shows a multiple for codes it can confirm in the CMS data.",
+    a: "It is the amount charged divided by the CMS Medicare reference rate for that code, so 3× means three times what Medicare pays. Almost every US bill sits above Medicare: private insurers pay roughly two to two and a half times Medicare on average. So a multiple on its own is not a problem. Each line is labelled: Near reference (under 2×) is typical; Above reference (2× to 5×) is higher than average and reasonable to ask about; Far above reference (5× or more) is an outlier worth questioning. Unverified means the code isn't in the CMS data, so it wasn't checked.",
+  },
+  {
+    q: "Which charges go into the dispute letter?",
+    a: "Only charges at 2× the CMS reference rate or more, the Above and Far above lines. The letter asks the provider to explain or adjust them; it doesn't call them wrong. If no charge reaches 2×, or you're looking at the sample, there's no letter button.",
+  },
+  {
+    q: "What if a line covers more than one unit?",
+    a: "Some lines bill several units of the same thing, for example 3 blood tests in one line (look for a Qty or Units column on your bill). MedBill Analyzer can't read quantities from an upload, so each result line has a Units box: set it to the number on your bill and that line is compared with the rate for that many units. If you type codes in yourself, you enter the units there.",
+  },
+  {
+    q: "What if it can't read my bill?",
+    a: "Make sure you upload the itemized statement (one line per service, each with a 5-digit code), not the summary page. The PDF from your patient portal reads best; a photo should be flat, well lit and show the whole page. If it still can't read it, choose \"Type the codes in yourself\" and enter each line's code, amount and units.",
   },
   {
     q: "What are CMS Medicare reference rates?",
-    a: "CMS (the Centers for Medicare & Medicaid Services) publishes standardized payment rates for medical procedures. They're a widely used benchmark for what a service costs. They are not a cap on what a provider may bill or what you owe, but a charge many times the reference rate is worth questioning.",
+    a: "CMS (the Centers for Medicare & Medicaid Services) publishes standardized payment rates for medical procedures. They're a widely used benchmark for what a service costs. They are not a cap on what a provider may bill, what you owe, or what your insurer should pay: what your plan allows is on your insurer's explanation of benefits (EOB). But a charge many times the reference rate is worth questioning.",
   },
   {
     q: "Is my bill stored anywhere?",

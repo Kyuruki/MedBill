@@ -51,8 +51,9 @@ export default function Privacy() {
               procedures you had, which is why this page exists.
             </li>
             <li>
-              <strong className="font-semibold text-ink">What you type</strong> — an optional patient name and
-              provider name for the letter. You can leave both blank and the letter uses placeholders.
+              <strong className="font-semibold text-ink">What you type</strong> — optional details for the letter:
+              your name, the provider, the account number and the statement date. You can leave any of them blank and
+              the letter uses placeholders.
             </li>
             <li>
               <strong className="font-semibold text-ink">Your IP address</strong> — seen in transit by the host, and

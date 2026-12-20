@@ -484,7 +484,7 @@ Rules for the letter you produce:
 - Write in the first person, as the patient addressing their own bill, NOT as a representative, advocate, or third party writing "on behalf of" anyone.
 - State that the patient is requesting a review of the listed charges.
 - For each code, cite the amount billed and the CMS Medicare reference rate as a benchmark (a reasonable reference point, not a legal entitlement to that exact rate).
-- Politely request an itemized justification or an adjustment for charges significantly above the reference rate.
+- Politely request an itemized justification or an adjustment for the listed charges. Describe each one factually by its billed amount, reference rate and multiple; do not call the charges excessive, unreasonable, inflated or significantly higher.
 - Early in the letter, say where the codes and amounts came from, as the Source line in the data states: if they were read automatically from a scanned copy of the bill, say so plainly and ask the provider to correct any that were misread; if the patient typed them in from the bill, ask the provider to correct any that do not match their records.
 - When an item covers more than one unit, cite the number of units and compare the billed amount with the reference rate for that many units.
 - Include a sentence stating that this letter is a request for review and is not an acknowledgment of the debt or of any amount owed.

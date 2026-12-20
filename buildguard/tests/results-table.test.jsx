@@ -87,7 +87,7 @@ describe("ResultsTable status bands", () => {
     const html = renderToStaticMarkup(
       <ResultsTable lineItems={[li]} summary={{ totalCharged: 90, maxMultiple: 3.86, verifiedCount: 1, total: 1 }} />,
     );
-    expect(html).toContain("3 units");
+    expect(html).toMatch(/Units<\/span><span>3<\/span>/);
     expect(html).toContain("$23.31");
     expect(html).not.toContain("$7.77");
   });
@@ -95,5 +95,31 @@ describe("ResultsTable status bands", () => {
   it("the empty state offers manual entry only when given a handler", () => {
     expect(renderToStaticMarkup(<ResultsTable lineItems={[]} summary={{}} onManual={() => {}} />)).toContain("Type the codes in instead");
     expect(renderToStaticMarkup(<ResultsTable lineItems={[]} summary={{}} />)).not.toContain("Type the codes in instead");
+  });
+
+  it("shows the label legend with the 2x and 5x cutoffs", () => {
+    const html = renderToStaticMarkup(
+      <ResultsTable lineItems={[item("99213", 3)]} summary={{ totalCharged: 0, maxMultiple: 3, verifiedCount: 1, total: 1 }} />,
+    );
+    expect(html).toContain("What the labels mean");
+    expect(html).toContain("under 2×");
+    expect(html).toContain("2× to 5×");
+    expect(html).toContain("5× or more");
+  });
+
+  it("offers a Units box per line only when units can be edited", () => {
+    const props = { lineItems: [item("99213", 3)], summary: { totalCharged: 0, maxMultiple: 3, verifiedCount: 1, total: 1 } };
+    expect(renderToStaticMarkup(<ResultsTable {...props} onUnits={() => {}} />)).toContain('aria-label="Units for 99213"');
+    expect(renderToStaticMarkup(<ResultsTable {...props} />)).not.toContain('aria-label="Units for 99213"');
+  });
+
+  it("keeps rows in their original order while units are edited", () => {
+    // 22222 was the top row at 8x; editing its units down to 1.6x must not move it.
+    const rows = [item("11111", 3), { ...item("22222", 1.6), base_multiple: 8 }];
+    const html = renderToStaticMarkup(
+      <ResultsTable lineItems={rows} summary={{ totalCharged: 0, maxMultiple: 0, verifiedCount: 0, total: 0 }} />,
+    );
+    const codes = [...html.matchAll(/<th scope="row"[^>]*>(\d{5})<\/th>/g)].map((m) => m[1]);
+    expect(codes).toEqual(["22222", "11111"]);
   });
 });

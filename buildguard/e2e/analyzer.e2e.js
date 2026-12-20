@@ -53,7 +53,7 @@ test("upload -> results -> dispute letter, end to end", async ({ page }) => {
   await expect(rows.nth(1)).toContainText("Above reference");
   await expect(rows.nth(2)).toContainText("Near reference");
   await expect(rows.nth(3)).toContainText("Unverified");
-  await expect(page.getByText("13.6×")).toBeVisible(); // "Highest vs. reference" summary
+  await expect(page.getByText("13.61×").first()).toBeVisible(); // "Highest vs. reference" summary
   await expect(page.getByText("3 / 4")).toBeVisible();
 
   await page.getByLabel("Your name").fill("Jane Doe");
@@ -280,7 +280,7 @@ test("manual entry: validates, sends code/amount/units, shows units, and marks t
   });
   await expect(page.getByText("Checked using the codes and amounts you typed in.")).toBeVisible();
   const row = page.getByRole("region", { name: /Line items compared/ }).locator("tbody tr", { hasText: "85025" });
-  await expect(row).toContainText("3 units");
+  await expect(row.getByLabel("Units for 85025")).toHaveValue("3");
   await expect(row).toContainText("$23.31"); // 3 x $7.77, the reference for the whole line
 
   await page.getByRole("button", { name: "Generate dispute letter" }).click();
@@ -306,4 +306,60 @@ test("the manual entry form with errors showing has no WCAG 2.1 AA violations", 
   await expect(page.getByText("Enter the 5-digit code").first()).toBeVisible();
   const { violations } = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
   expect(violations.map((v) => `${v.id}: ${v.help}`)).toEqual([]);
+});
+
+test("setting Units on an uploaded line re-compares it, and the letter sends the units", async ({ page }) => {
+  mockApi(page, "analyze", { json: ANALYZE_OK });
+  const letterCalls = mockApi(page, "generate-letter", { json: { status: "ok", letter: "Dear Billing Office," } });
+  await upload(page);
+  await page.getByRole("button", { name: "Analyze bill" }).click();
+  await expect(page.getByText("What the labels mean")).toBeVisible();
+  await expect(page.getByText(/under 2×\. Typical/)).toBeVisible();
+
+  // 99213: $250 vs $91 is 2.75x "Above"; at 2 units it is 1.37x "Near".
+  const row = page.getByRole("region", { name: /Line items compared/ }).locator("tbody tr", { hasText: "99213" });
+  await expect(row).toContainText("2.75×");
+  await row.getByLabel("Units for 99213").fill("2");
+  await expect(row).toContainText("1.37×");
+  await expect(row).toContainText("Near reference");
+  await expect(row).toContainText("$182.00"); // reference for 2 units
+
+  await page.getByRole("button", { name: "Generate dispute letter" }).click();
+  await expect(page.getByLabel("Generated dispute letter")).toBeVisible();
+  const sent = letterCalls[0].postDataJSON();
+  expect(sent.line_items.find((li) => li.code === "99213").units).toBe(2);
+});
+
+test("a new analysis starts with fresh Units boxes", async ({ page }) => {
+  mockApi(page, "analyze", { json: ANALYZE_OK });
+  await upload(page);
+  await page.getByRole("button", { name: "Analyze bill" }).click();
+  const units = page.getByRole("region", { name: /Line items compared/ }).getByLabel("Units for 99213");
+  await units.fill("4");
+  await page.unrouteAll();
+  mockApi(page, "analyze", { json: { ...ANALYZE_OK, request_id: "e2e-2" } });
+  await page.locator('input[type="file"]').setInputFiles({ ...BILL, name: "again.png" });
+  await page.getByRole("button", { name: "Analyze bill" }).click();
+  await expect(units).toHaveValue("1");
+});
+
+test("opening manual entry after an empty result clears it", async ({ page }) => {
+  mockApi(page, "analyze", { json: { status: "ok", request_id: "e2e", line_items: [], line_items_found: 0 } });
+  await upload(page);
+  await page.getByRole("button", { name: "Analyze bill" }).click();
+  await expect(page.getByText("No billing line items found")).toBeVisible();
+  await page.getByRole("button", { name: "Type the codes in yourself" }).click();
+  await expect(page.getByText("No billing line items found")).toHaveCount(0);
+  await expect(page.getByText(/Analysis complete/)).toHaveCount(0);
+});
+
+test("Copy confirms on the button itself", async ({ page, context }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  mockApi(page, "analyze", { json: ANALYZE_OK });
+  mockApi(page, "generate-letter", { json: { status: "ok", letter: "Dear Billing Office," } });
+  await upload(page);
+  await page.getByRole("button", { name: "Analyze bill" }).click();
+  await page.getByRole("button", { name: "Generate dispute letter" }).click();
+  await page.getByRole("button", { name: "Copy", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Copied ✓" })).toBeVisible();
 });

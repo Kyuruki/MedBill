@@ -33,6 +33,19 @@ const SAMPLE_RESULT = {
   })),
 };
 
+// Re-derive a line's comparison for a units count the user set. Display only: the
+// letter endpoint re-verifies every line server-side from code, charged and units.
+function withUnits(li, units) {
+  const base = { ...li, units, base_multiple: li.overcharge_multiple };
+  if (!li.found_in_fee_schedule || li.medicare_rate == null) return base;
+  const reference = li.medicare_rate * units;
+  return {
+    ...base,
+    overcharge_amount: Math.round((li.charged - reference) * 100) / 100,
+    overcharge_multiple: Math.round((li.charged / reference) * 100) / 100,
+  };
+}
+
 // Errors we wrote are safe to show; anything else (a TypeError from fetch, a JSON
 // SyntaxError) is browser text the user can't act on.
 const userError = (message) => Object.assign(new Error(message), { forUser: true });
@@ -60,6 +73,8 @@ export default function Analyzer() {
   const sample = source === "sample";
   const [manualOpen, setManualOpen] = useState(false);
   const [lookingUp, setLookingUp] = useState(false);
+  // Units the user set on result lines, by line index (uploads can't read quantities).
+  const [unitEdits, setUnitEdits] = useState({});
 
   const [details, setDetails] = useState(EMPTY_DETAILS);
   const [letterLoading, setLetterLoading] = useState(false);
@@ -69,7 +84,10 @@ export default function Analyzer() {
   const inputRef = useRef(null);
   const resultsRef = useRef(null);
 
-  const lineItems = useMemo(() => result?.line_items ?? [], [result]);
+  const lineItems = useMemo(
+    () => (result?.line_items ?? []).map((li, i) => (unitEdits[i] ? withUnits(li, unitEdits[i]) : li)),
+    [result, unitEdits],
+  );
 
   const summary = useMemo(() => {
     const overcharged = lineItems.filter((li) => li.found_in_fee_schedule && li.overcharge_amount > 0);
@@ -104,6 +122,7 @@ export default function Analyzer() {
 
   function clearResults() {
     setResult(null);
+    setUnitEdits({});
     setSource(null);
     setLetter(null);
     setLetterError(null);
@@ -148,6 +167,8 @@ export default function Analyzer() {
   }
 
   function openManual() {
+    // An empty result has nothing to keep; leaving it would show under the form.
+    if (result && !lineItems.length) clearResults();
     setManualOpen(true);
     // Wait for the form to render, then put the cursor in its first field.
     requestAnimationFrame(() => {
@@ -297,20 +318,21 @@ export default function Analyzer() {
             )}
             {source === "scan" && summary.total > 0 && (
               <p className="mt-2 max-w-prose text-sm text-ink-soft">
-                Codes and amounts were read automatically, so check them against your bill. A line that covers several
-                units (say, 3 of the same lab test) is compared with one unit's rate here, so its multiple reads high:{" "}
-                <button type="button" onClick={openManual} className={LINK}>
-                  type it in with its units
-                </button>{" "}
-                to check it. Medicare rates are a benchmark, not what you owe.
+                Codes and amounts were read automatically, so check them against your bill. We can't read quantities: if
+                your bill shows more than 1 for a line (often in a Qty or Units column), change that line's{" "}
+                <strong className="font-semibold text-ink">Units</strong> so it's compared with the right rate. Medicare
+                rates are a benchmark, not what you owe.
               </p>
             )}
             <div className="mt-6">
               <ResultsTable
+                // A new result remounts the table, so Units boxes start from the new lines.
+                key={result.request_id || source}
                 lineItems={lineItems}
                 summary={summary}
                 onRetry={() => inputRef.current?.click()}
                 onManual={openManual}
+                onUnits={sample ? undefined : (i, units) => setUnitEdits((u) => ({ ...u, [i]: units }))}
               />
             </div>
           </div>
