@@ -51,13 +51,13 @@ describe("ResultsTable status bands", () => {
     expect(html).not.toContain("<table");
   });
 
-  it("sorts by multiple, highest first, with unverified rows last", () => {
+  it("keeps lines in bill order, so they match the paper bill", () => {
     const rows = [item("11111", 1.2), item("99999", 9, false), item("22222", 8), item("33333", 3)];
     const html = renderToStaticMarkup(
       <ResultsTable lineItems={rows} summary={{ totalCharged: 0, maxMultiple: 0, verifiedCount: 0, total: 0 }} />,
     );
     const codes = [...html.matchAll(/<th scope="row"[^>]*>(\d{5})<\/th>/g)].map((m) => m[1]);
-    expect(codes).toEqual(["22222", "33333", "11111", "99999"]);
+    expect(codes).toEqual(["11111", "99999", "22222", "33333"]);
   });
 
   it("formats money with thousands separators", () => {
@@ -97,6 +97,14 @@ describe("ResultsTable status bands", () => {
     expect(renderToStaticMarkup(<ResultsTable lineItems={[]} summary={{}} />)).not.toContain("Type the codes in instead");
   });
 
+  it("the legend only explains Check units when a line has it", () => {
+    const summary = { totalCharged: 0, maxMultiple: 0, verifiedCount: 1, total: 1 };
+    expect(renderToStaticMarkup(<ResultsTable lineItems={[item("99213", 3)]} summary={summary} />)).not.toContain("confirm them to see");
+    expect(
+      renderToStaticMarkup(<ResultsTable lineItems={[{ ...item("85025", 11), units_hint: 3 }]} summary={summary} />),
+    ).toContain("confirm them to see");
+  });
+
   it("shows the label legend with the 2x and 5x cutoffs", () => {
     const html = renderToStaticMarkup(
       <ResultsTable lineItems={[item("99213", 3)]} summary={{ totalCharged: 0, maxMultiple: 3, verifiedCount: 1, total: 1 }} />,
@@ -111,16 +119,6 @@ describe("ResultsTable status bands", () => {
     const props = { lineItems: [item("99213", 3)], summary: { totalCharged: 0, maxMultiple: 3, verifiedCount: 1, total: 1 } };
     expect(renderToStaticMarkup(<ResultsTable {...props} onUnits={() => {}} />)).toContain('aria-label="Units for 99213"');
     expect(renderToStaticMarkup(<ResultsTable {...props} />)).not.toContain('aria-label="Units for 99213"');
-  });
-
-  it("keeps rows in their original order while units are edited", () => {
-    // 22222 was the top row at 8x; editing its units down to 1.6x must not move it.
-    const rows = [item("11111", 3), { ...item("22222", 1.6), base_multiple: 8 }];
-    const html = renderToStaticMarkup(
-      <ResultsTable lineItems={rows} summary={{ totalCharged: 0, maxMultiple: 0, verifiedCount: 0, total: 0 }} />,
-    );
-    const codes = [...html.matchAll(/<th scope="row"[^>]*>(\d{5})<\/th>/g)].map((m) => m[1]);
-    expect(codes).toEqual(["22222", "11111"]);
   });
 
   it("a line with an unconfirmed quantity is 'Check units', not a verdict", () => {

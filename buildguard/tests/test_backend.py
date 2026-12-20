@@ -448,6 +448,9 @@ class TestBuildLetterUserContent:
     def test_no_letter_message_names_the_bar(self):
         assert "2x or more" in backend.NO_LETTER_MESSAGE
 
+    def test_letter_prompt_acknowledges_hospital_facility_payments(self):
+        assert "separate facility payment" in backend.LETTER_SYSTEM_PROMPT
+
     def test_letter_prompt_doesnt_demand_the_medicare_price(self):
         assert "not a price the patient is entitled to" in backend.LETTER_SYSTEM_PROMPT
 

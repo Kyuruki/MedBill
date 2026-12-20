@@ -39,7 +39,7 @@ const SAMPLE_RESULT = {
 // Re-derive a line's comparison for a units count the user set. Display only: the
 // letter endpoint re-verifies every line server-side from code, charged and units.
 function withUnits(li, units) {
-  const base = { ...li, units, units_confirmed: true, base_multiple: li.overcharge_multiple };
+  const base = { ...li, units, units_confirmed: true };
   if (!li.found_in_fee_schedule || li.medicare_rate == null) return base;
   const reference = li.medicare_rate * units;
   return {
@@ -101,6 +101,7 @@ export default function Analyzer() {
   const [letter, setLetter] = useState(null);
 
   const inputRef = useRef(null);
+  const retryRef = useRef(false);
   const resultsRef = useRef(null);
 
   const lineItems = useMemo(
@@ -161,6 +162,14 @@ export default function Analyzer() {
     if (next && !ACCEPTED_TYPES.includes(next.type)) problem = WRONG_TYPE_MESSAGE;
     else if (next && next.size > MAX_UPLOAD_BYTES) problem = TOO_LARGE_MESSAGE;
     setAnalyzeError(problem);
+    // "Try another file" means analyze it: don't make them find the button again.
+    const retrying = retryRef.current;
+    retryRef.current = false;
+    if (retrying && next && !problem) {
+      setFile(next);
+      analyzeFile(next);
+      return;
+    }
     setFile(next);
     // Results belong to the file they came from; don't leave them under a new name.
     if (next) clearResults();
@@ -174,7 +183,11 @@ export default function Analyzer() {
     setResult(SAMPLE_RESULT);
   }
 
-  async function handleAnalyze() {
+  function handleAnalyze() {
+    analyzeFile(file);
+  }
+
+  async function analyzeFile(file) {
     if (file && !ACCEPTED_TYPES.includes(file.type)) {
       setAnalyzeError(WRONG_TYPE_MESSAGE);
       return;
@@ -377,9 +390,9 @@ export default function Analyzer() {
                   multiples can read high (<Link to="/faq" className={LINK}>why</Link>).
                 </p>
                 <Callout tone="warn" title="Check the units on each line" className="mt-3 max-w-2xl">
-                  We can't reliably read quantities. If your bill shows more than 1 for a line (often in a Qty or Units
-                  column), set that line's Units below, or it's compared with one unit's rate and looks higher than it
-                  is.
+                  We read quantities when we can spot them, and ask you to confirm. Where we can't, if your bill shows
+                  more than 1 for a line (often in a Qty or Units column), set that line's Units below, or it's compared
+                  with one unit's rate and looks higher than it is.
                 </Callout>
               </>
             )}
@@ -389,7 +402,10 @@ export default function Analyzer() {
                 key={result.request_id || source}
                 lineItems={lineItems}
                 summary={summary}
-                onRetry={() => inputRef.current?.click()}
+                onRetry={() => {
+                  retryRef.current = true;
+                  inputRef.current?.click();
+                }}
                 onManual={openManual}
                 onUnits={sample ? undefined : (i, units) => setUnitEdits((u) => ({ ...u, [i]: units }))}
               />

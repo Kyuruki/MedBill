@@ -69,6 +69,18 @@ export default function LetterPanel({
     flashTimer.current = setTimeout(() => setCopyMsg(""), 3000);
   }
 
+  // Redrafting replaces the letter, so it asks first when the letter was edited (each
+  // draft also counts toward the hourly limit).
+  function draft() {
+    if (
+      letter != null &&
+      letter !== original.current &&
+      !window.confirm("Draft a new letter? This replaces your edited letter and uses one of your 5 drafts an hour.")
+    )
+      return;
+    onGenerate();
+  }
+
   function copy() {
     if (!letter) return;
     if (!navigator.clipboard?.writeText) {
@@ -167,32 +179,14 @@ export default function LetterPanel({
               </div>
             )}
 
-            <div className="mt-4">
-              <Button
-                type="button"
-                size="lg"
-                // Once there's a letter, redrafting is the secondary action, and it asks before
-                // replacing edits (each draft also counts toward the hourly limit).
-                variant={letter != null ? "secondary" : "primary"}
-                onClick={() => {
-                  if (
-                    letter != null &&
-                    letter !== original.current &&
-                    !window.confirm("Draft a new letter? This replaces your edited letter and uses one of your 5 drafts an hour.")
-                  )
-                    return;
-                  onGenerate();
-                }}
-                disabled={loading || needsUnitsCheck}
-                aria-busy={loading}
-              >
-                {loading ? "Drafting…" : letter != null ? "Draft again" : "Generate dispute letter"}
-              </Button>
-              {loading && <p className="mt-2 text-sm text-muted">This usually takes 5 to 15 seconds.</p>}
-              {!loading && letter != null && (
-                <p className="mt-2 text-xs text-muted">Each new draft counts toward your 5 letters an hour.</p>
-              )}
-            </div>
+            {letter == null && (
+              <div className="mt-4">
+                <Button type="button" size="lg" onClick={draft} disabled={loading || needsUnitsCheck} aria-busy={loading}>
+                  {loading ? "Drafting…" : "Generate dispute letter"}
+                </Button>
+                {loading && <p className="mt-2 text-sm text-muted">This usually takes 5 to 15 seconds.</p>}
+              </div>
+            )}
           </>
         )}
 
@@ -234,6 +228,14 @@ export default function LetterPanel({
             {/\[[^\]]+\]/.test(letter) && " Before sending, replace anything in [square brackets] with your details."}{" "}
             Check every code and amount against your bill.
           </p>
+          <div className="mt-6 border-t border-line pt-4 print:hidden">
+            <Button type="button" variant="secondary" onClick={draft} disabled={loading} aria-busy={loading}>
+              {loading ? "Drafting…" : "Draft again"}
+            </Button>
+            <p className="mt-2 text-xs text-muted">
+              Starts over with a new letter. Each new draft counts toward your 5 letters an hour.
+            </p>
+          </div>
         </div>
       )}
     </section>

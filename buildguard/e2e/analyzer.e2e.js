@@ -57,9 +57,9 @@ test("upload -> results -> dispute letter, end to end", async ({ page }) => {
 
   const rows = page.getByRole("region", { name: /Line items compared/ }).locator("tbody tr");
   await expect(rows).toHaveCount(4);
-  // Highest multiple first, unverified last.
-  await expect(rows.nth(0)).toContainText("Far above reference");
-  await expect(rows.nth(1)).toContainText("Above reference");
+  // Bill order: 99213, 70450, 85025, 99999.
+  await expect(rows.nth(0)).toContainText("Above reference");
+  await expect(rows.nth(1)).toContainText("Far above reference");
   await expect(rows.nth(2)).toContainText("Near reference");
   await expect(rows.nth(3)).toContainText("Unverified");
   await expect(page.getByText("13.61×").first()).toBeVisible(); // "Highest vs. reference" summary
@@ -151,9 +151,9 @@ test("phones get cards with the multiple and status visible, not a sideways tabl
   await expect(page.getByRole("table")).toBeHidden();
   const cards = page.getByRole("list", { name: /Line items compared/ }).getByRole("listitem");
   await expect(cards).toHaveCount(4);
-  await expect(cards.first()).toContainText("70450");
-  await expect(cards.first()).toContainText("13.61×");
-  await expect(cards.first()).toContainText("$1,450.00");
+  await expect(cards.nth(1)).toContainText("70450");
+  await expect(cards.nth(1)).toContainText("13.61×");
+  await expect(cards.nth(1)).toContainText("$1,450.00");
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
   expect(overflow).toBe(false);
 });
@@ -534,4 +534,33 @@ test("switching to typed-in codes after an empty result drops the failed file", 
   await page.getByRole("button", { name: "Analyze bill" }).click();
   await page.getByRole("button", { name: "Type the codes in instead" }).click();
   await expect(page.getByText(/Selected:/)).toHaveCount(0);
+});
+
+test("Try another file analyzes the new file straight away", async ({ page }) => {
+  let calls = 0;
+  await page.route("**/api/analyze", (r) => {
+    calls += 1;
+    return r.fulfill({ json: calls === 1 ? { status: "ok", request_id: "e2e", line_items: [], line_items_found: 0 } : ANALYZE_OK });
+  });
+  await upload(page);
+  await page.getByRole("button", { name: "Analyze bill" }).click();
+  const chooser = page.waitForEvent("filechooser");
+  await page.getByRole("button", { name: "Try another file" }).click();
+  await (await chooser).setFiles({ ...BILL, name: "better.png" });
+  await expect(page.getByRole("heading", { name: "Your results" })).toBeVisible();
+  expect(calls).toBe(2);
+});
+
+test("Draft again sits below the letter, apart from Copy, Download and Print", async ({ page }) => {
+  mockApi(page, "analyze", { json: ANALYZE_OK });
+  mockApi(page, "generate-letter", { json: { status: "ok", letter: "Dear Billing Office," } });
+  await upload(page);
+  await page.getByRole("button", { name: "Analyze bill" }).click();
+  await draftLetter(page);
+  const letterBox = await page.getByLabel("Generated dispute letter").boundingBox();
+  const again = await page.getByRole("button", { name: "Draft again" }).boundingBox();
+  const copy = await page.getByRole("button", { name: "Copy", exact: true }).boundingBox();
+  expect(again.y).toBeGreaterThan(letterBox.y + letterBox.height);
+  expect(copy.y).toBeLessThan(letterBox.y);
+  await expect(page.getByRole("button", { name: "Generate dispute letter" })).toHaveCount(0);
 });

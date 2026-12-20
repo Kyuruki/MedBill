@@ -36,17 +36,6 @@ function rowStatus(li) {
   return "near";
 }
 
-// Highest multiple first so the rows worth reading are on top; unverified rows last.
-// Stable sort keeps bill order among equals.
-// Sorted on the multiple as first returned (base_multiple when units were edited), so a
-// row doesn't jump while someone is typing in its Units box.
-function sortForDisplay(lineItems) {
-  const key = (li) => {
-    const m = li.base_multiple !== undefined ? li.base_multiple : li.overcharge_multiple;
-    return li.found_in_fee_schedule && m != null ? m : -1;
-  };
-  return lineItems.map((li, index) => ({ ...li, index })).sort((a, b) => key(b) - key(a));
-}
 
 // Shows the line's units; while what's typed isn't a valid count it shows that text
 // with an error, and the line keeps its last valid units. Leaving the box reverts it.
@@ -123,12 +112,12 @@ const LEGEND = [
   ["unverified", "code not in the CMS data, so not checked."],
 ];
 
-function Legend() {
+function Legend({ showCheck }) {
   return (
     <details className="rounded-[var(--radius-card)] border border-line px-4 py-3 text-sm text-ink-soft" open>
       <summary className="cursor-pointer font-medium text-ink">What the labels mean</summary>
       <ul className="mt-3 space-y-2">
-        {LEGEND.map(([status, text]) => (
+        {LEGEND.filter(([status]) => showCheck || status !== "check").map(([status, text]) => (
           <li key={status} className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
             <StatusBadge status={status} />
             <span>{text}</span>
@@ -194,7 +183,8 @@ function EmptyState({ onRetry, onManual }) {
 export default function ResultsTable({ lineItems, summary, onRetry, onManual, onUnits }) {
   if (!lineItems.length) return <EmptyState onRetry={onRetry} onManual={onManual} />;
 
-  const rows = sortForDisplay(lineItems).map((li) => ({ li, status: rowStatus(li) }));
+  // Bill order, so each line is easy to find on the paper bill; the summary names the top one.
+  const rows = lineItems.map((li, index) => ({ li: { ...li, index }, status: rowStatus(li) }));
   // Units only change the comparison for a checked code, so unverified lines get none.
   const unitsCell = (li) => {
     if (!li.found_in_fee_schedule) return <span className="text-muted">-</span>;
@@ -214,7 +204,7 @@ export default function ResultsTable({ lineItems, summary, onRetry, onManual, on
         <Stat label="Codes we could check" value={`${summary.verifiedCount} / ${summary.total}`} />
       </dl>
 
-      <Legend />
+      <Legend showCheck={rows.some((r) => r.status === "check")} />
 
       {/* Phones: one card per line, so the multiple and status are visible without
           scrolling sideways. display:none keeps only one layout in the a11y tree. */}
@@ -267,7 +257,7 @@ export default function ResultsTable({ lineItems, summary, onRetry, onManual, on
         <table className="w-full min-w-[40rem] border-collapse text-left">
           <caption className="sr-only">
             Each billing code with its units, the amount charged, the CMS Medicare reference rate for those units, the
-            charge as a multiple of that rate, and its status, highest multiple first.
+            charge as a multiple of that rate, and its status, in the order they appear on the bill.
           </caption>
           <thead>
             <tr className="border-b border-line bg-paper-2 text-xs uppercase tracking-wide text-muted">

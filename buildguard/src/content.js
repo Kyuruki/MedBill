@@ -136,7 +136,7 @@ export const FAQ = [
   },
   {
     q: "What if a line covers more than one unit?",
-    a: "Some lines bill several units of the same thing, for example 3 blood tests in one line (look for a Qty or Units column on your bill). MedBill Analyzer can't read quantities from an upload, so each result line has a Units box: set it to the number on your bill and that line is compared with the rate for that many units. If you type codes in yourself, you enter the units there.",
+    a: "Some lines bill several units of the same thing, for example 3 blood tests in one line (look for a Qty or Units column on your bill). On an upload, MedBill Analyzer suggests a quantity when it spots one next to the charge (\"Use 3 units\"), but it can't always, so every result line also has a Units box: set it to the number on your bill and that line is compared with the rate for that many units. Before drafting a letter from an upload, you confirm you've checked them. If you type codes in yourself, you enter the units there.",
   },
   {
     q: "Is the comparison fair for a hospital bill?",
