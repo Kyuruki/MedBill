@@ -155,7 +155,9 @@ describe("codeKind", () => {
     expect(codeKind("99285")).toBe("Emergency room visit");
     expect(codeKind("80053")).toBe("Lab test");
     expect(codeKind("70450")).toBe("Imaging or radiology");
-    expect(codeKind("36415")).toBe("Surgery or procedure");
+    expect(codeKind("36415")).toBe("Blood draw");
+    expect(codeKind("36416")).toBe("Blood draw");
+    expect(codeKind("36410")).toBe("Surgery or procedure");
     expect(codeKind("99152")).toBe("Medicine service (shots, tests, therapy)");
     expect(codeKind("10004")).toBe("Surgery or procedure");
     expect(codeKind("J1100")).toBe("Drug or injection");

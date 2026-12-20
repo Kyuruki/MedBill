@@ -188,6 +188,7 @@ const CODE_KINDS = [
   [99221, 99239, "Hospital care visit"],
   [99202, 99499, "Visit or care management"],
   [100, 1999, "Anesthesia"],
+  [36415, 36416, "Blood draw"],
   [10004, 69990, "Surgery or procedure"],
   [70010, 79999, "Imaging or radiology"],
   [80047, 89398, "Lab test"],
