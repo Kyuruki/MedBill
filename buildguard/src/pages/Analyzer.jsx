@@ -3,6 +3,7 @@ import { Container, Eyebrow, Callout } from "../components/ui.jsx";
 import UploadPanel from "../components/analyzer/UploadPanel.jsx";
 import ResultsTable from "../components/analyzer/ResultsTable.jsx";
 import LetterPanel from "../components/analyzer/LetterPanel.jsx";
+import ManualEntry from "../components/analyzer/ManualEntry.jsx";
 import { DISCLAIMER, SAMPLE_ROWS } from "../content.js";
 
 // Vercel rejects request bodies over 4.5 MB before our function runs, so this one is a
@@ -14,6 +15,8 @@ const TOO_LARGE_MESSAGE =
 const NETWORK_MESSAGE = "We couldn't reach the server. Check your connection and try again.";
 // Modal scales to zero, so the first request after a quiet spell waits for a container.
 const SLOW_AFTER_MS = 8000;
+// Matches backend LETTER_MIN_MULTIPLE: the letter argues only "Above reference" and up.
+const LETTER_MIN_MULTIPLE = 2;
 
 const EMPTY_DETAILS = { patient_name: "", provider_name: "", account_no: "", statement_date: "" };
 
@@ -44,13 +47,19 @@ async function readError(response, fallback) {
   return userError(body?.detail || fallback);
 }
 
+const LINK = "font-medium text-brand-700 underline underline-offset-2 hover:text-brand-900";
+
 export default function Analyzer() {
   const [file, setFile] = useState(null);
   const [analyzing, setAnalyzing] = useState(false);
   const [slow, setSlow] = useState(false);
   const [analyzeError, setAnalyzeError] = useState(null);
   const [result, setResult] = useState(null);
-  const [sample, setSample] = useState(false);
+  // Where the current result came from: "scan" (upload), "manual" (typed in) or "sample".
+  const [source, setSource] = useState(null);
+  const sample = source === "sample";
+  const [manualOpen, setManualOpen] = useState(false);
+  const [lookingUp, setLookingUp] = useState(false);
 
   const [details, setDetails] = useState(EMPTY_DETAILS);
   const [letterLoading, setLetterLoading] = useState(false);
@@ -65,6 +74,7 @@ export default function Analyzer() {
   const summary = useMemo(() => {
     const overcharged = lineItems.filter((li) => li.found_in_fee_schedule && li.overcharge_amount > 0);
     return {
+      letterCount: overcharged.filter((li) => li.overcharge_multiple >= LETTER_MIN_MULTIPLE).length,
       total: lineItems.length,
       verifiedCount: lineItems.filter((li) => li.found_in_fee_schedule).length,
       totalCharged: lineItems.reduce((s, li) => s + (li.charged || 0), 0),
@@ -72,7 +82,6 @@ export default function Analyzer() {
       // reference rate, so summing the gap reads as money owed back when it isn't.
       // The highest multiple is the number that actually says something.
       maxMultiple: overcharged.reduce((m, li) => Math.max(m, li.overcharge_multiple || 0), 0),
-      overchargedCount: overcharged.length,
     };
   }, [lineItems]);
 
@@ -95,7 +104,7 @@ export default function Analyzer() {
 
   function clearResults() {
     setResult(null);
-    setSample(false);
+    setSource(null);
     setLetter(null);
     setLetterError(null);
   }
@@ -111,7 +120,7 @@ export default function Analyzer() {
     setFile(null);
     setAnalyzeError(null);
     clearResults();
-    setSample(true);
+    setSource("sample");
     setResult(SAMPLE_RESULT);
   }
 
@@ -130,6 +139,7 @@ export default function Analyzer() {
       const response = await fetch("/api/analyze", { method: "POST", body: formData });
       if (!response.ok) throw await readError(response, "We couldn't analyze this bill. Please try again.");
       setResult(await response.json());
+      setSource("scan");
     } catch (err) {
       setAnalyzeError(errorText(err, "We couldn't analyze this bill. Please try again."));
     } finally {
@@ -137,8 +147,39 @@ export default function Analyzer() {
     }
   }
 
+  function openManual() {
+    setManualOpen(true);
+    // Wait for the form to render, then put the cursor in its first field.
+    requestAnimationFrame(() => {
+      const first = document.querySelector("#manual-entry input");
+      first?.scrollIntoView({ block: "center" });
+      first?.focus({ preventScroll: true });
+    });
+  }
+
+  async function handleLookup(items) {
+    setLookingUp(true);
+    setAnalyzeError(null);
+    setFile(null);
+    clearResults();
+    try {
+      const response = await fetch("/api/lookup", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ line_items: items }),
+      });
+      if (!response.ok) throw await readError(response, "We couldn't check those codes. Please try again.");
+      setResult(await response.json());
+      setSource("manual");
+    } catch (err) {
+      setAnalyzeError(errorText(err, "We couldn't check those codes. Please try again."));
+    } finally {
+      setLookingUp(false);
+    }
+  }
+
   async function handleGenerateLetter() {
-    if (summary.overchargedCount === 0 || sample) return;
+    if (summary.letterCount === 0 || sample) return;
     setLetterLoading(true);
     setLetterError(null);
     setLetter(null);
@@ -148,6 +189,7 @@ export default function Analyzer() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           line_items: lineItems,
+          source: source === "manual" ? "manual" : "scan",
           ...Object.fromEntries(Object.entries(details).map(([k, v]) => [k, v.trim() || null])),
         }),
       });
@@ -170,6 +212,8 @@ export default function Analyzer() {
     status = slow
       ? "Still working. The first analysis after a quiet spell can take up to a minute while the server starts."
       : "Analyzing your bill…";
+  } else if (lookingUp) {
+    status = "Checking your codes…";
   } else if (result && !sample) {
     status = `Analysis complete: ${summary.total} line item${summary.total === 1 ? "" : "s"}, ${summary.verifiedCount} checked against CMS rates.`;
   }
@@ -194,17 +238,31 @@ export default function Analyzer() {
           <UploadPanel ref={inputRef} file={file} onFile={handleFile} onAnalyze={handleAnalyze} analyzing={analyzing} />
 
           {!analyzing && (
-            <p className="mt-3 text-sm text-ink-soft">
-              No bill handy?{" "}
-              <button
-                type="button"
-                onClick={showSample}
-                className="font-medium text-brand-700 underline underline-offset-2 hover:text-brand-900"
-              >
-                See a sample analysis
-              </button>
-            </p>
+            <ul className="mt-3 space-y-1 text-sm text-ink-soft">
+              <li>
+                No bill handy?{" "}
+                <button type="button" onClick={showSample} className={LINK}>
+                  See a sample analysis
+                </button>
+              </li>
+              <li>
+                Bill won't scan?{" "}
+                <button
+                  type="button"
+                  onClick={() => (manualOpen ? setManualOpen(false) : openManual())}
+                  aria-expanded={manualOpen}
+                  aria-controls="manual-entry"
+                  className={LINK}
+                >
+                  Type the codes in yourself
+                </button>
+              </li>
+            </ul>
           )}
+
+          <div id="manual-entry" className="mt-4 empty:hidden">
+            {manualOpen && <ManualEntry onSubmit={handleLookup} submitting={lookingUp} />}
+          </div>
 
           {/* Live regions stay rendered (empty:mt-0, not display:none) so screen
               readers announce text inserted into them. */}
@@ -227,23 +285,38 @@ export default function Analyzer() {
             >
               {sample ? "Sample results" : "Your results"}
             </h2>
-            {sample ? (
+            {sample && (
               <Callout tone="warn" className="mt-3 max-w-2xl">
                 Illustrative charges, not a real bill. This is what an analysis looks like.
               </Callout>
-            ) : (
+            )}
+            {source === "manual" && (
               <p className="mt-2 max-w-prose text-sm text-ink-soft">
-                Codes and amounts were read automatically, so check them against your bill. Medicare rates are a
-                benchmark, not what you owe.
+                Checked using the codes and amounts you typed in. Medicare rates are a benchmark, not what you owe.
+              </p>
+            )}
+            {source === "scan" && summary.total > 0 && (
+              <p className="mt-2 max-w-prose text-sm text-ink-soft">
+                Codes and amounts were read automatically, so check them against your bill. A line that covers several
+                units (say, 3 of the same lab test) is compared with one unit's rate here, so its multiple reads high:{" "}
+                <button type="button" onClick={openManual} className={LINK}>
+                  type it in with its units
+                </button>{" "}
+                to check it. Medicare rates are a benchmark, not what you owe.
               </p>
             )}
             <div className="mt-6">
-              <ResultsTable lineItems={lineItems} summary={summary} onRetry={() => inputRef.current?.click()} />
+              <ResultsTable
+                lineItems={lineItems}
+                summary={summary}
+                onRetry={() => inputRef.current?.click()}
+                onManual={openManual}
+              />
             </div>
           </div>
           {summary.total > 0 && (
             <LetterPanel
-              canGenerate={summary.overchargedCount > 0}
+              canGenerate={summary.letterCount > 0}
               sample={sample}
               details={details}
               onDetail={(key, value) => setDetails((d) => ({ ...d, [key]: value }))}

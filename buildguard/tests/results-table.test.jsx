@@ -81,4 +81,19 @@ describe("ResultsTable status bands", () => {
     expect(withRetry).toContain("Try another file");
     expect(renderToStaticMarkup(<ResultsTable lineItems={[]} summary={{}} />)).not.toContain("Try another file");
   });
+
+  it("a multi-unit line shows its units and the reference for all of them", () => {
+    const li = { code: "85025", charged: 90, units: 3, found_in_fee_schedule: true, medicare_rate: 7.77, overcharge_multiple: 3.86 };
+    const html = renderToStaticMarkup(
+      <ResultsTable lineItems={[li]} summary={{ totalCharged: 90, maxMultiple: 3.86, verifiedCount: 1, total: 1 }} />,
+    );
+    expect(html).toContain("3 units");
+    expect(html).toContain("$23.31");
+    expect(html).not.toContain("$7.77");
+  });
+
+  it("the empty state offers manual entry only when given a handler", () => {
+    expect(renderToStaticMarkup(<ResultsTable lineItems={[]} summary={{}} onManual={() => {}} />)).toContain("Type the codes in instead");
+    expect(renderToStaticMarkup(<ResultsTable lineItems={[]} summary={{}} />)).not.toContain("Type the codes in instead");
+  });
 });

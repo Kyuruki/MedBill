@@ -98,6 +98,13 @@ describe("rateLimit (durable)", () => {
 
   beforeEach(() => {
     queryMock.mockReset();
+    // The limiter sweeps expired rows on ~1 in 200 calls (Math.random). An unplanned
+    // sweep adds a query these tests count, which made them fail about 1 run in 35.
+    vi.spyOn(Math, "random").mockReturnValue(0.5);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
   });
 
   it("uses the database when DATABASE_URL is set", async () => {

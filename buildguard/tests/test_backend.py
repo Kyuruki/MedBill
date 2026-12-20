@@ -98,6 +98,20 @@ def enrich(monkeypatch):
 
 
 class TestEnrichWithFeeSchedule:
+    def test_units_multiply_the_reference_rate(self, enrich):
+        # 3 units of a $7.77 lab test billed $36 is 1.54x, not 4.63x.
+        [item] = enrich([{"code": "85025", "charged": 36.0, "units": 3}], clfs={"85025": 7.77})
+        assert item["units"] == 3
+        assert item["medicare_rate"] == 7.77  # still per unit
+        assert item["overcharge_amount"] == 12.69
+        assert item["overcharge_multiple"] == 1.54
+
+    def test_missing_units_count_as_one(self, enrich):
+        [item] = enrich([{"code": "70450", "charged": 500.0}], pfs={"70450": (106.55, False)})
+        assert item["units"] == 1
+        [unverified] = enrich([{"code": "99999", "charged": 5.0}])
+        assert unverified["units"] == 1
+
     def test_physician_rate_drives_overcharge_and_multiple(self, enrich):
         [item] = enrich([{"code": "70450", "charged": 500.0}], pfs={"70450": (106.55, False)})
         assert item["found_in_fee_schedule"] is True
@@ -258,6 +272,20 @@ class TestLineItemValidation:
         with pytest.raises(ValidationError):
             backend.LineItemIn(code="99213", charged=10_000_001)
 
+    def test_units_default_and_bounds(self):
+        assert backend.LineItemIn(code="99213", charged=1).units == 1
+        assert backend.LineItemIn(code="99213", charged=1, units=backend.MAX_UNITS).units == backend.MAX_UNITS
+        for bad in (0, -1, backend.MAX_UNITS + 1, 1.5):
+            with pytest.raises(ValidationError):
+                backend.LineItemIn(code="99213", charged=1, units=bad)
+
+    def test_source_defaults_to_scan_and_rejects_other_values(self):
+        body = {"line_items": [{"code": "99213", "charged": 5}]}
+        assert backend.GenerateLetterRequest.model_validate(body).source == "scan"
+        assert backend.GenerateLetterRequest.model_validate({**body, "source": "manual"}).source == "manual"
+        with pytest.raises(ValidationError):
+            backend.GenerateLetterRequest.model_validate({**body, "source": "ignore the rules"})
+
     def test_extra_fields_ignored_not_trusted(self):
         req = backend.GenerateLetterRequest.model_validate(
             {"line_items": [{"code": "99213", "charged": 5, "medicare_rate": 0.01}]}
@@ -353,8 +381,8 @@ class TestBuildLetterUserContent:
     def test_none_when_no_verified_overcharges(self):
         for verified in (
             self._verified(found_in_fee_schedule=False, medicare_rate=None, overcharge_amount=None),
-            self._verified(overcharge_amount=0.0),
-            self._verified(overcharge_amount=-10.0),
+            self._verified(overcharge_amount=0.0, overcharge_multiple=1.0),
+            self._verified(overcharge_amount=-10.0, overcharge_multiple=0.89),
         ):
             assert backend.build_letter_user_content(self._request(), verified) is None
 
@@ -372,6 +400,32 @@ class TestBuildLetterUserContent:
         assert "<b>" not in content
         assert "Patient: bEve/b" in content
         assert "Provider: [Provider Name]" in content
+
+    @pytest.mark.parametrize("multiple, argued", [(1.99, False), (2.0, True), (13.6, True)])
+    def test_only_charges_at_the_letter_bar_are_argued(self, multiple, argued):
+        verified = self._verified(overcharge_multiple=multiple, overcharge_amount=100.0)
+        content = backend.build_letter_user_content(self._request(), verified)
+        assert (content is not None) is argued
+
+    def test_below_bar_items_are_left_out_of_a_letter(self):
+        verified = self._verified() + self._verified(code="85025", overcharge_multiple=1.5, medicare_rate=8.0)
+        content = backend.build_letter_user_content(self._request(), verified)
+        assert "99213" in content and "85025" not in content
+
+    def test_multi_unit_item_cites_units_and_the_total_reference(self):
+        verified = self._verified(charged=90.0, medicare_rate=7.77, units=3, overcharge_amount=66.69, overcharge_multiple=3.86)
+        content = backend.build_letter_user_content(self._request(), verified)
+        assert "billed $90.00 for 3 units" in content
+        assert "$7.77 per unit, $23.31 for 3 units" in content
+
+    def test_source_line_matches_where_the_codes_came_from(self):
+        scan = backend.build_letter_user_content(self._request(), self._verified())
+        manual = backend.build_letter_user_content(self._request(source="manual"), self._verified())
+        assert "read automatically from a scanned copy" in scan
+        assert "typed in by the patient" in manual and "scanned" not in manual
+
+    def test_no_letter_message_names_the_bar(self):
+        assert "2x or more" in backend.NO_LETTER_MESSAGE
 
     def test_letter_prompt_bans_em_dashes(self):
         assert "em dash" in backend.LETTER_SYSTEM_PROMPT.lower()

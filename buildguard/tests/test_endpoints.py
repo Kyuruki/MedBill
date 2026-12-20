@@ -155,7 +155,7 @@ class TestGenerateLetter:
 
         call(backend.generate_letter, body)
 
-        assert fee_schedule == [[{"code": "99213", "charged": 250.0}]]
+        assert fee_schedule == [[{"code": "99213", "charged": 250.0, "units": 1}]]
         prompt = claude[0]["messages"][0]["content"]
         assert "$91.00" in prompt and "$0.01" not in prompt
 
@@ -178,3 +178,60 @@ class TestGenerateLetter:
         # The injected closing tag was stripped, so the fence closes exactly once.
         assert content.count("</bill_data>") == 1
         assert content.rstrip().endswith("</bill_data>")
+
+
+    def test_units_reach_the_re_verification(self, fee_schedule, claude):
+        body = json.dumps({"line_items": [{"code": "99213", "charged": 900.0, "units": 2}]}).encode()
+        call(backend.generate_letter, body)
+        assert fee_schedule == [[{"code": "99213", "charged": 900.0, "units": 2}]]
+
+    def test_below_the_letter_bar_means_no_model_call(self, fee_schedule, claude):
+        # 99213 at $150 is 1.65x its $91 rate: above Medicare, below the 2x bar.
+        result = call(backend.generate_letter, json.dumps({"line_items": [{"code": "99213", "charged": 150.0}]}).encode())
+        assert result["letter"] is None
+        assert result["message"] == backend.NO_LETTER_MESSAGE
+        assert claude == []
+
+
+class TestLookup:
+    def test_auth_is_checked_before_the_body(self, fee_schedule):
+        with pytest.raises(HTTPException) as exc:
+            call(backend.lookup, b"not json", secret=None)
+        assert exc.value.status_code == 403
+        assert fee_schedule == []
+
+    @pytest.mark.parametrize("body", [
+        b"not json",
+        b"{}",
+        b'{"line_items": []}',
+        b'{"line_items": [{"code": "D0120", "charged": 1}]}',
+        b'{"line_items": [{"code": "99213", "charged": 1, "units": 0}]}',
+    ])
+    def test_invalid_body_is_a_generic_400(self, body, fee_schedule):
+        with pytest.raises(HTTPException) as exc:
+            call(backend.lookup, body)
+        assert exc.value.status_code == 400
+        assert exc.value.detail == "Invalid request body."
+        assert fee_schedule == []
+
+    def test_happy_path_enriches_only_code_charged_and_units(self, fee_schedule):
+        body = json.dumps({"line_items": [
+            {"code": "99213", "charged": 250.0, "medicare_rate": 0.01},
+            {"code": "99999", "charged": 80.0, "units": 2},
+        ]}).encode()
+        result = call(backend.lookup, body)
+        assert fee_schedule == [[
+            {"code": "99213", "charged": 250.0, "units": 1},
+            {"code": "99999", "charged": 80.0, "units": 2},
+        ]]
+        assert result["status"] == "ok" and result["line_items_found"] == 2
+        assert result["line_items"][0]["medicare_rate"] == 91.0  # never the client's 0.01
+
+    def test_unexpected_failure_is_a_generic_500(self, monkeypatch):
+        def boom(items):
+            raise RuntimeError("db down at postgres://secret")
+        monkeypatch.setattr(backend, "enrich_with_fee_schedule", boom)
+        with pytest.raises(HTTPException) as exc:
+            call(backend.lookup, b'{"line_items": [{"code": "99213", "charged": 1}]}')
+        assert exc.value.status_code == 500
+        assert "secret" not in exc.value.detail

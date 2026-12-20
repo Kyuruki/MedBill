@@ -1,0 +1,152 @@
+import { useId, useState } from "react";
+import { Button } from "../ui.jsx";
+
+const MAX_ROWS = 50; // the proxy and backend cap
+const MAX_UNITS = 999;
+const MAX_CHARGED = 10_000_000;
+const blankRow = () => ({ id: crypto.randomUUID(), code: "", charged: "", units: "1" });
+
+// "$1,450.00" and "1450" both mean 1450. Returns null when it isn't a usable amount.
+function parseMoney(text) {
+  const cleaned = text.replace(/[$,\s]/g, "");
+  if (!/^\d+(\.\d{1,2})?$/.test(cleaned)) return null;
+  const n = Number(cleaned);
+  return n > 0 && n <= MAX_CHARGED ? n : null;
+}
+
+function validate(row) {
+  const errors = {};
+  if (!/^\d{5}$/.test(row.code.trim())) errors.code = "Enter the 5-digit code (CPT/HCPCS), e.g. 99213.";
+  if (parseMoney(row.charged) == null) errors.charged = "Enter the amount charged, e.g. 250.00.";
+  const units = Number(row.units);
+  if (!Number.isInteger(units) || units < 1 || units > MAX_UNITS) errors.units = `Units must be a whole number from 1 to ${MAX_UNITS}.`;
+  return errors;
+}
+
+function Input({ id, label, value, onChange, error, inputMode, className = "", placeholder }) {
+  const errorId = `${id}-error`;
+  return (
+    <div className={className}>
+      <label htmlFor={id} className="mb-1 block text-xs font-medium text-ink">{label}</label>
+      <input
+        id={id}
+        type="text"
+        inputMode={inputMode}
+        value={value}
+        placeholder={placeholder}
+        onChange={(e) => onChange(e.target.value)}
+        aria-invalid={error ? true : undefined}
+        aria-describedby={error ? errorId : undefined}
+        autoComplete="off"
+        className={`tnums w-full rounded-lg border bg-paper px-3 py-2 font-mono text-ink placeholder:text-muted focus-visible:border-brand-500 ${error ? "border-flag" : "border-line"}`}
+      />
+      {error && <p id={errorId} className="mt-1 text-xs font-medium text-flag">{error}</p>}
+    </div>
+  );
+}
+
+// Fallback for bills that won't OCR: the patient types each line's code, amount and
+// units. Only these three values are sent, and the server looks the rates up itself.
+export default function ManualEntry({ onSubmit, submitting }) {
+  const baseId = useId();
+  const [rows, setRows] = useState(() => [blankRow()]);
+  const [errors, setErrors] = useState({});
+
+  function update(id, field, value) {
+    setRows((rs) => rs.map((r) => (r.id === id ? { ...r, [field]: value } : r)));
+    // Clear a field's error as soon as it's edited.
+    setErrors((es) => (es[id]?.[field] ? { ...es, [id]: { ...es[id], [field]: undefined } } : es));
+  }
+
+  function submit(e) {
+    e.preventDefault();
+    const found = {};
+    for (const r of rows) {
+      const rowErrors = validate(r);
+      if (Object.keys(rowErrors).length) found[r.id] = rowErrors;
+    }
+    setErrors(found);
+    const firstBad = rows.find((r) => found[r.id]);
+    if (firstBad) {
+      const field = ["code", "charged", "units"].find((f) => found[firstBad.id][f]);
+      document.getElementById(`${baseId}-${firstBad.id}-${field}`)?.focus();
+      return;
+    }
+    onSubmit(rows.map((r) => ({ code: r.code.trim(), charged: parseMoney(r.charged), units: Number(r.units) })));
+  }
+
+  return (
+    <form onSubmit={submit} noValidate className="rounded-[var(--radius-card)] border border-line bg-paper-2 p-5">
+      <p className="max-w-prose text-sm text-ink-soft">
+        Copy each line from your itemized bill: the 5-digit code, the amount charged for that line, and how many units
+        it covers (usually 1). We only send these numbers, and look up the CMS rates on our side.
+      </p>
+
+      <ol className="mt-4 space-y-4">
+        {rows.map((r, i) => (
+          <li key={r.id} className="flex flex-wrap items-start gap-3 border-b border-line pb-4 last:border-0 last:pb-0">
+            <span className="sr-only">Line {i + 1}</span>
+            <Input
+              id={`${baseId}-${r.id}-code`}
+              label={`Code${rows.length > 1 ? ` (line ${i + 1})` : ""}`}
+              value={r.code}
+              onChange={(v) => update(r.id, "code", v)}
+              error={errors[r.id]?.code}
+              inputMode="numeric"
+              placeholder="99213"
+              className="w-28"
+            />
+            <Input
+              id={`${baseId}-${r.id}-charged`}
+              label="Amount charged"
+              value={r.charged}
+              onChange={(v) => update(r.id, "charged", v)}
+              error={errors[r.id]?.charged}
+              inputMode="decimal"
+              placeholder="250.00"
+              className="min-w-32 flex-1"
+            />
+            <Input
+              id={`${baseId}-${r.id}-units`}
+              label="Units"
+              value={r.units}
+              onChange={(v) => update(r.id, "units", v)}
+              error={errors[r.id]?.units}
+              inputMode="numeric"
+              className="w-20"
+            />
+            {rows.length > 1 && (
+              <button
+                type="button"
+                onClick={() => setRows((rs) => rs.filter((x) => x.id !== r.id))}
+                className="mt-6 rounded-lg px-2 py-2 text-sm font-medium text-brand-700 hover:bg-brand-50"
+                aria-label={`Remove line ${i + 1}`}
+              >
+                Remove
+              </button>
+            )}
+          </li>
+        ))}
+      </ol>
+
+      <div className="mt-5 flex flex-wrap items-center gap-3">
+        <Button
+          type="button"
+          variant="secondary"
+          disabled={rows.length >= MAX_ROWS}
+          onClick={() => {
+            const row = blankRow();
+            setRows((rs) => [...rs, row]);
+            // Focus the new line's code once it renders.
+            requestAnimationFrame(() => document.getElementById(`${baseId}-${row.id}-code`)?.focus());
+          }}
+        >
+          Add another line
+        </Button>
+        <Button type="submit" disabled={submitting} aria-busy={submitting}>
+          {submitting ? "Checking…" : "Check these codes"}
+        </Button>
+      </div>
+    </form>
+  );
+}
