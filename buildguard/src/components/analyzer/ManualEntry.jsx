@@ -93,7 +93,7 @@ export default function ManualEntry({ onSubmit, submitting }) {
               onChange={(v) => update(r.id, "code", v)}
               error={errors[r.id]?.code}
               inputMode="numeric"
-              placeholder="99213"
+              placeholder="e.g. 99213"
               className="w-28"
             />
             <Input
@@ -103,7 +103,7 @@ export default function ManualEntry({ onSubmit, submitting }) {
               onChange={(v) => update(r.id, "charged", v)}
               error={errors[r.id]?.charged}
               inputMode="decimal"
-              placeholder="250.00"
+              placeholder="e.g. 250.00"
               className="min-w-32 flex-1"
             />
             <Input

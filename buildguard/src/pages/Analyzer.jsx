@@ -247,7 +247,7 @@ export default function Analyzer() {
           <h1 className="mt-3 text-3xl font-semibold tracking-tight text-ink sm:text-4xl">Check a medical bill</h1>
           <p className="mt-3 text-lg leading-relaxed text-ink-soft">
             Upload an itemized bill. We'll read the codes and show what each charge works out to as a multiple of the
-            CMS Medicare reference rate, then draft a letter requesting a review if any sit well above it.
+            CMS Medicare reference rate, then draft a letter requesting a review if any are 2× or more.
           </p>
         </div>
 

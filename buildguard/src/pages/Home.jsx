@@ -17,8 +17,8 @@ export default function Home() {
             </h1>
             <p className="mt-5 max-w-xl text-lg leading-relaxed text-ink-soft">
               Upload a bill and MedBill Analyzer checks every billing code against official CMS Medicare reference rates,
-              showing what each charge works out to as a multiple of the benchmark. If any are far above it, it drafts a
-              letter requesting a review.
+              showing what each charge works out to as a multiple of the benchmark. If any are 2× or more, it drafts a
+              letter requesting a review. Free, with no account.
             </p>
             <div className="mt-8 flex flex-wrap items-center gap-4">
               <Button to="/analyze" size="lg">Analyze a bill</Button>

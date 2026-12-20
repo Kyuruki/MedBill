@@ -124,7 +124,7 @@ export const STEPS = [
 export const FAQ = [
   {
     q: "What does MedBill Analyzer actually do?",
-    a: "It reads the billing codes and charges off your bill, looks each code up in official CMS Medicare fee schedules, and shows you what each charge works out to as a multiple of that reference rate. If any sit far above it, it can draft a letter requesting a review for you to check and send.",
+    a: "It reads the billing codes and charges off your bill, looks each code up in official CMS Medicare fee schedules, and shows you what each charge works out to as a multiple of that reference rate. If any are 2× or more, it can draft a letter requesting a review for you to check and send.",
   },
   {
     q: "How should I read the multiple next to each line?",
@@ -144,7 +144,7 @@ export const FAQ = [
   },
   {
     q: "What are CMS Medicare reference rates?",
-    a: "CMS (the Centers for Medicare & Medicaid Services) publishes standardized payment rates for medical procedures. They're a widely used benchmark for what a service costs. They are not a cap on what a provider may bill, what you owe, or what your insurer should pay: what your plan allows is on your insurer's explanation of benefits (EOB). But a charge many times the reference rate is worth questioning.",
+    a: "CMS (the Centers for Medicare & Medicaid Services) publishes standardized payment rates for medical procedures. They're a widely used benchmark for what a service costs. MedBill Analyzer uses the 2026 schedules; for physician services, where Medicare's rate varies by region, it uses the average across regions. They are not a cap on what a provider may bill, what you owe, or what your insurer should pay: what your plan allows is on your insurer's explanation of benefits (EOB). But a charge many times the reference rate is worth questioning.",
   },
   {
     q: "Is my bill stored anywhere?",

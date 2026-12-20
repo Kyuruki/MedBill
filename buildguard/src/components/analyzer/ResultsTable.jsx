@@ -87,6 +87,13 @@ function Legend() {
 
 // The reference for a line is the per-unit rate times its units.
 const referenceText = (li) => (li.medicare_rate != null ? money(li.medicare_rate * (li.units || 1)) : "-");
+// "3 × $7.77" under the reference when it covers more than one unit.
+const perUnitNote = (li) =>
+  li.medicare_rate != null && li.units > 1 ? (
+    <span className="block font-sans text-xs text-muted">
+      {li.units} × {money(li.medicare_rate)}
+    </span>
+  ) : null;
 
 const multipleText = (li) => (li.overcharge_multiple != null ? `${li.overcharge_multiple.toFixed(2)}×` : null);
 
@@ -170,7 +177,10 @@ export default function ResultsTable({ lineItems, summary, onRetry, onManual, on
               </div>
               <div>
                 <dt className="font-sans text-xs text-muted">Medicare</dt>
-                <dd className="text-ink-soft">{referenceText(li)}</dd>
+                <dd className="text-ink-soft">
+                  {referenceText(li)}
+                  {perUnitNote(li)}
+                </dd>
               </div>
               <div>
                 <dt className="font-sans text-xs text-muted">vs. reference</dt>
@@ -213,7 +223,10 @@ export default function ResultsTable({ lineItems, summary, onRetry, onManual, on
                 <th scope="row" className="border-t border-line px-4 py-3 font-semibold text-ink">{li.code}</th>
                 <td className="border-t border-line px-4 py-2 text-right">{unitsCell(li)}</td>
                 <td className="border-t border-line px-4 py-3 text-right text-ink">{money(li.charged)}</td>
-                <td className="border-t border-line px-4 py-3 text-right text-ink-soft">{referenceText(li)}</td>
+                <td className="border-t border-line px-4 py-3 text-right text-ink-soft">
+                  {referenceText(li)}
+                  {perUnitNote(li)}
+                </td>
                 <td className="border-t border-line px-4 py-3 text-right">
                   {multipleText(li) ? (
                     <span className={status === "far" ? "font-semibold text-flag" : "text-ink"}>{multipleText(li)}</span>

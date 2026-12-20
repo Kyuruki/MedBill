@@ -89,7 +89,7 @@ describe("ResultsTable status bands", () => {
     );
     expect(html).toMatch(/Units<\/span><span>3<\/span>/);
     expect(html).toContain("$23.31");
-    expect(html).not.toContain("$7.77");
+    expect(html).toContain("3 × $7.77"); // how the reference was built
   });
 
   it("the empty state offers manual entry only when given a handler", () => {

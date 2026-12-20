@@ -128,7 +128,12 @@ export default function LetterPanel({
               ))}
             </div>
 
-            <div className="mt-5">
+            <p className="mt-4 max-w-prose text-xs text-muted">
+              Drafting sends the codes, amounts, units and anything you type above to Anthropic's Claude, which writes
+              the letter. Nothing is stored. You can draft up to 5 letters an hour.
+            </p>
+
+            <div className="mt-4">
               <Button type="button" size="lg" onClick={onGenerate} disabled={loading} aria-busy={loading}>
                 {loading ? "Drafting…" : letter != null ? "Draft again" : "Generate dispute letter"}
               </Button>
@@ -171,8 +176,9 @@ export default function LetterPanel({
             </span>
           </div>
           <p className="mt-3 text-xs text-muted print:hidden">
-            You can edit the letter right here. Copy, download, and print use your edited version. Check every code and
-            amount against your bill before sending.
+            You can edit the letter right here. Copy, download, and print use your edited version. Before sending,
+            replace anything in [square brackets] (like the provider's address) and check every code and amount against
+            your bill.
           </p>
         </div>
       )}

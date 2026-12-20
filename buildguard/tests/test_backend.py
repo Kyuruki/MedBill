@@ -433,6 +433,15 @@ class TestBuildLetterUserContent:
         assert "significantly above the reference rate" not in prompt
         assert "do not call the charges excessive" in prompt
 
+    def test_clean_letter_strips_markdown_but_keeps_text(self):
+        raw = "[Letterhead]\n\n# RE: Review\n**Patient: Jordan**\nCPT __99213__: billed $250.00\n- 3 units"
+        assert backend.clean_letter(raw) == "RE: Review\nPatient: Jordan\nCPT 99213: billed $250.00\n- 3 units"
+
+    def test_letter_prompt_asks_for_plain_text_and_no_discrepancy_claims(self):
+        prompt = backend.LETTER_SYSTEM_PROMPT.lower()
+        assert "plain text only" in prompt and "no markdown" in prompt
+        assert "discrepancies" in prompt
+
     def test_letter_prompt_forbids_a_letterhead(self):
         assert "letterhead" in backend.LETTER_SYSTEM_PROMPT.lower()
 

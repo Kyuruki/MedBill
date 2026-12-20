@@ -56,6 +56,9 @@ test("upload -> results -> dispute letter, end to end", async ({ page }) => {
   await expect(page.getByText("13.61×").first()).toBeVisible(); // "Highest vs. reference" summary
   await expect(page.getByText("3 / 4")).toBeVisible();
 
+  // Before drafting, the form says where the data goes and how often you can draft.
+  await expect(page.getByText(/sends the codes, amounts, units and anything you type above to Anthropic's Claude/)).toBeVisible();
+  await expect(page.getByText(/up to 5 letters an hour/)).toBeVisible();
   await page.getByLabel("Your name").fill("Jane Doe");
   await page.getByLabel("Account number").fill("A-1234");
   await page.getByLabel("Statement date").fill("March 4, 2026");
@@ -323,6 +326,7 @@ test("setting Units on an uploaded line re-compares it, and the letter sends the
   await expect(row).toContainText("1.37×");
   await expect(row).toContainText("Near reference");
   await expect(row).toContainText("$182.00"); // reference for 2 units
+  await expect(row).toContainText("2 × $91.00");
 
   await page.getByRole("button", { name: "Generate dispute letter" }).click();
   await expect(page.getByLabel("Generated dispute letter")).toBeVisible();
