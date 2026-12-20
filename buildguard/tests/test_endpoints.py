@@ -235,3 +235,17 @@ class TestLookup:
             call(backend.lookup, b'{"line_items": [{"code": "99213", "charged": 1}]}')
         assert exc.value.status_code == 500
         assert "secret" not in exc.value.detail
+
+    def test_a_letterhead_placeholder_from_the_model_is_removed(self, fee_schedule, monkeypatch):
+        class Messages:
+            def create(self, **kwargs):
+                text = "[Letterhead or Patient Contact Information]\n\nDecember 1, 2026\n\nDear Billing,"
+                return types.SimpleNamespace(content=[types.SimpleNamespace(text=text)])
+
+        class Anthropic:
+            def __init__(self, **kwargs):
+                self.messages = Messages()
+
+        monkeypatch.setitem(sys.modules, "anthropic", types.SimpleNamespace(Anthropic=Anthropic))
+        result = call(backend.generate_letter, json.dumps({"line_items": [{"code": "99213", "charged": 250.0}]}).encode())
+        assert result["letter"] == "December 1, 2026\n\nDear Billing,"
