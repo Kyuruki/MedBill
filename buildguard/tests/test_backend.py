@@ -172,7 +172,7 @@ class TestExtractLineItems:
     def test_code_with_single_amount(self):
         items = backend.extract_line_items("99213 Office visit $250.00")
         assert items == [
-            {"code": "99213", "charged": 250.0, "allowed_on_bill": None, "balance_on_bill": None}
+            {"code": "99213", "charged": 250.0, "units_hint": None, "allowed_on_bill": None, "balance_on_bill": None}
         ]
 
     def test_three_amounts_map_to_charged_allowed_balance(self):
@@ -254,6 +254,25 @@ class TestExtractLineItems:
         items = backend.extract_line_items(text)
         assert [i["code"] for i in items] == ["99213", "70450", "36415"]
         assert [i["charged"] for i in items] == [250.0, 1450.0, 22.0]
+
+
+class TestUnitsHint:
+    @pytest.mark.parametrize("line, hint", [
+        ("11/01/2026 85025 Complete blood count 3 $90.00", 3),
+        ("85025 CBC 12 90.00", 12),
+        ("11/01/2026 70450 CT head without contrast 1 $1,450.00", None),  # 1 is no hint
+        ("99213 Office visit $250.00", None),                              # no qty column
+        ("80053 Vitamin B12 $30.00", None),                                # digits glued to a word
+        ("85025 CBC 1000 $90.00", None),                                   # too many digits for a qty
+        ("$90.00 85025 CBC 3", None),                                      # amount before the code
+    ])
+    def test_qty_right_before_the_amount_is_a_hint(self, line, hint):
+        [item] = backend.extract_line_items(line)
+        assert item["units_hint"] == hint
+
+    def test_hint_never_changes_the_charge(self):
+        [item] = backend.extract_line_items("85025 Complete blood count 3 $90.00")
+        assert item["charged"] == 90.0 and "units" not in item
 
 
 class TestLineItemValidation:
@@ -461,6 +480,11 @@ class TestBuildLetterUserContent:
 
     def test_a_normal_first_line_is_kept(self):
         assert backend.strip_letterhead("Jane Doe\n123 Main St") == "Jane Doe\n123 Main St"
+
+    def test_letter_amounts_have_thousands_separators(self):
+        verified = self._verified(charged=1450.0, medicare_rate=110.18, overcharge_amount=1339.82, overcharge_multiple=13.16)
+        content = backend.build_letter_user_content(self._request(), verified)
+        assert "billed $1,450.00" in content and "difference $1,339.82" in content
 
     def test_letter_prompt_bans_em_dashes(self):
         assert "em dash" in backend.LETTER_SYSTEM_PROMPT.lower()

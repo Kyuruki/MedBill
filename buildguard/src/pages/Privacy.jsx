@@ -93,7 +93,18 @@ export default function Privacy() {
             none of them receives it for their own purposes, and no data is sold or shared with advertisers,
             insurers, providers, or data brokers.
           </p>
-          <div className="overflow-x-auto rounded-[var(--radius-card)] border border-line">
+          {/* Phones: one block per provider, so "What it receives" isn't cut off. */}
+          <ul aria-label="Who processes your data" className="space-y-3 sm:hidden">
+            {PROCESSORS.map((p) => (
+              <li key={p.name} className="rounded-[var(--radius-card)] border border-line p-4 text-sm">
+                <p className="font-semibold text-ink">{p.name}</p>
+                <p className="mt-1 text-ink-soft">{p.role}</p>
+                <p className="mt-2 text-xs font-medium uppercase tracking-wide text-muted">What it receives</p>
+                <p className="mt-0.5 text-ink-soft">{p.data}</p>
+              </li>
+            ))}
+          </ul>
+          <div className="hidden overflow-x-auto rounded-[var(--radius-card)] border border-line sm:block">
             <table className="w-full min-w-[34rem] border-collapse text-left text-sm">
               <caption className="sr-only">
                 Third parties that process data for MedBill Analyzer, what each does, and what it receives.

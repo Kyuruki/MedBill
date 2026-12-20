@@ -111,14 +111,15 @@ export default function Analyzer() {
     resultsRef.current.scrollIntoView({ block: "start" });
   }, [result]);
 
+  const working = analyzing || lookingUp;
   useEffect(() => {
-    if (!analyzing) return;
+    if (!working) return;
     const t = setTimeout(() => setSlow(true), SLOW_AFTER_MS);
     return () => {
       clearTimeout(t);
       setSlow(false);
     };
-  }, [analyzing]);
+  }, [working]);
 
   function clearResults() {
     setResult(null);
@@ -232,9 +233,13 @@ export default function Analyzer() {
   if (analyzing) {
     status = slow
       ? "Still working. The first analysis after a quiet spell can take up to a minute while the server starts."
-      : "Analyzing your bill…";
+      : "Analyzing your bill… this usually takes 5 to 20 seconds.";
   } else if (lookingUp) {
-    status = "Checking your codes…";
+    status = slow
+      ? "Still working. The first check after a quiet spell can take up to a minute while the server starts."
+      : "Checking your codes…";
+  } else if (result && !sample && summary.total === 0) {
+    status = "We couldn't find any billing lines in that file.";
   } else if (result && !sample) {
     status = `Analysis complete: ${summary.total} line item${summary.total === 1 ? "" : "s"}, ${summary.verifiedCount} checked against CMS rates.`;
   }
@@ -317,12 +322,17 @@ export default function Analyzer() {
               </p>
             )}
             {source === "scan" && summary.total > 0 && (
-              <p className="mt-2 max-w-prose text-sm text-ink-soft">
-                Codes and amounts were read automatically, so check them against your bill. We can't read quantities: if
-                your bill shows more than 1 for a line (often in a Qty or Units column), change that line's{" "}
-                <strong className="font-semibold text-ink">Units</strong> so it's compared with the right rate. Medicare
-                rates are a benchmark, not what you owe.
-              </p>
+              <>
+                <p className="mt-2 max-w-prose text-sm text-ink-soft">
+                  Codes and amounts were read automatically, so check them against your bill. Medicare rates are a
+                  benchmark, not what you owe.
+                </p>
+                <Callout tone="warn" title="Check the units on each line" className="mt-3 max-w-2xl">
+                  We can't reliably read quantities. If your bill shows more than 1 for a line (often in a Qty or Units
+                  column), set that line's Units below, or it's compared with one unit's rate and looks higher than it
+                  is.
+                </Callout>
+              </>
             )}
             <div className="mt-6">
               <ResultsTable

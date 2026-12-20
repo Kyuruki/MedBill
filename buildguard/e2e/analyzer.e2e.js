@@ -367,3 +367,72 @@ test("Copy confirms on the button itself", async ({ page, context }) => {
   await page.getByRole("button", { name: "Copy", exact: true }).click();
   await expect(page.getByRole("button", { name: "Copied ✓" })).toBeVisible();
 });
+
+test("a likely quantity is offered, not applied, and one tap applies it", async ({ page }) => {
+  const items = ANALYZE_OK.line_items.map((li) => (li.code === "85025" ? { ...li, charged: 90, overcharge_multiple: 11.58, units_hint: 3 } : li));
+  mockApi(page, "analyze", { json: { ...ANALYZE_OK, line_items: items } });
+  await upload(page);
+  await page.getByRole("button", { name: "Analyze bill" }).click();
+  await expect(page.getByText("Check the units on each line")).toBeVisible();
+  const row = page.getByRole("region", { name: /Line items compared/ }).locator("tbody tr", { hasText: "85025" });
+  await expect(row).toContainText("11.58×"); // not applied on its own
+  await expect(row).toContainText("Your bill may show 3 units on this line.");
+  await row.getByRole("button", { name: "Use 3 units" }).click();
+  await expect(row.getByLabel("Units for 85025")).toHaveValue("3");
+  await expect(row).toContainText("3.86×");
+  await expect(row.getByRole("button", { name: "Use 3 units" })).toHaveCount(0);
+});
+
+test("an invalid Units entry is flagged and the line keeps its last good units", async ({ page }) => {
+  mockApi(page, "analyze", { json: ANALYZE_OK });
+  await upload(page);
+  await page.getByRole("button", { name: "Analyze bill" }).click();
+  const row = page.getByRole("region", { name: /Line items compared/ }).locator("tbody tr", { hasText: "99213" });
+  const units = row.getByLabel("Units for 99213");
+  await units.fill("2");
+  await expect(row).toContainText("1.37×");
+  await units.fill("0");
+  await expect(units).toHaveAttribute("aria-invalid", "true");
+  await expect(row).toContainText("Whole number, 1 to 999");
+  await expect(row).toContainText("1.37×"); // still the last valid count
+  await units.blur();
+  await expect(units).toHaveValue("2");
+  // Unverified lines have no Units box.
+  await expect(page.getByLabel("Units for 99999")).toHaveCount(0);
+});
+
+test("Draft again is secondary and asks before replacing an edited letter", async ({ page }) => {
+  mockApi(page, "analyze", { json: ANALYZE_OK });
+  const letterCalls = mockApi(page, "generate-letter", { json: { status: "ok", letter: "Dear Billing Office," } });
+  await upload(page);
+  await page.getByRole("button", { name: "Analyze bill" }).click();
+  await page.getByRole("button", { name: "Generate dispute letter" }).click();
+  await expect(page.getByLabel("Generated dispute letter")).toBeVisible();
+
+  // Unedited: redrafts straight away, no question asked.
+  const dialogs = [];
+  page.on("dialog", (d) => dialogs.push(d.message()));
+  await page.getByRole("button", { name: "Draft again" }).click();
+  await expect.poll(() => letterCalls.length).toBe(2);
+  expect(dialogs).toEqual([]);
+  page.removeAllListeners("dialog");
+
+  await page.getByLabel("Generated dispute letter").fill("My edited letter.");
+  page.once("dialog", (d) => d.dismiss());
+  await page.getByRole("button", { name: "Draft again" }).click();
+  await expect(page.getByLabel("Generated dispute letter")).toHaveValue("My edited letter.");
+  expect(letterCalls).toHaveLength(2);
+
+  page.once("dialog", (d) => d.accept());
+  await page.getByRole("button", { name: "Draft again" }).click();
+  await expect(page.getByLabel("Generated dispute letter")).toHaveValue("Dear Billing Office,");
+  expect(letterCalls).toHaveLength(3);
+});
+
+test("an empty result says nothing was found, not 'complete'", async ({ page }) => {
+  mockApi(page, "analyze", { json: { status: "ok", request_id: "e2e", line_items: [], line_items_found: 0 } });
+  await upload(page);
+  await page.getByRole("button", { name: "Analyze bill" }).click();
+  await expect(page.getByText("We couldn't find any billing lines in that file.")).toBeVisible();
+  await expect(page.getByText(/Analysis complete/)).toHaveCount(0);
+});

@@ -27,7 +27,7 @@ export default function Home() {
             {/* MHMDA (RCW 19.373.020) requires the consumer health data privacy
                 policy to be prominently linked from the homepage, not only the footer. */}
             <p className="mt-6 font-mono text-xs text-muted">
-              No account · nothing stored · reads in memory and discards
+              No account · your bill is never stored · read in memory, then discarded
             </p>
             <p className="mt-2 text-xs text-ink-soft">
               <Link to="/privacy" className="rounded-md font-medium text-brand-700 underline underline-offset-2">

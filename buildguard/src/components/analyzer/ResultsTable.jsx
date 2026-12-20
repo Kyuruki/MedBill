@@ -1,3 +1,4 @@
+import { useId, useState } from "react";
 import { Button } from "../ui.jsx";
 
 const USD = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
@@ -44,21 +45,56 @@ function sortForDisplay(lineItems) {
   return lineItems.map((li, index) => ({ ...li, index })).sort((a, b) => key(b) - key(a));
 }
 
+// Shows the line's units; while what's typed isn't a valid count it shows that text
+// with an error, and the line keeps its last valid units. Leaving the box reverts it.
 function UnitsInput({ li, onUnits, label }) {
+  const [draft, setDraft] = useState(null);
+  const errorId = useId();
   return (
-    <input
-      type="number"
-      inputMode="numeric"
-      min={1}
-      max={999}
-      defaultValue={li.units || 1}
-      aria-label={label}
-      onChange={(e) => {
-        const n = Number(e.target.value);
-        if (Number.isInteger(n) && n >= 1 && n <= 999) onUnits(li.index, n);
-      }}
-      className="tnums w-16 rounded-md border border-line bg-paper px-2 py-1 text-right font-mono text-sm text-ink focus-visible:border-brand-500"
-    />
+    <span className="inline-flex flex-col items-end">
+      <input
+        type="number"
+        inputMode="numeric"
+        min={1}
+        max={999}
+        value={draft ?? String(li.units || 1)}
+        aria-label={label}
+        aria-invalid={draft !== null || undefined}
+        aria-describedby={draft !== null ? errorId : undefined}
+        onChange={(e) => {
+          const n = Number(e.target.value);
+          if (e.target.value !== "" && Number.isInteger(n) && n >= 1 && n <= 999) {
+            setDraft(null);
+            onUnits(li.index, n);
+          } else setDraft(e.target.value);
+        }}
+        onBlur={() => setDraft(null)}
+        className={`tnums w-16 rounded-md border bg-paper px-2 py-1 text-right font-mono text-sm text-ink focus-visible:border-brand-500 ${draft !== null ? "border-flag" : "border-line"}`}
+      />
+      {draft !== null && (
+        <span id={errorId} className="mt-1 font-sans text-xs font-medium text-flag">
+          Whole number, 1 to 999
+        </span>
+      )}
+    </span>
+  );
+}
+
+// The backend spots a likely Qty right before the amount. It's only a suggestion: the
+// person checks their bill and applies it with one tap.
+function UnitsHint({ li, onUnits }) {
+  if (!onUnits || !li.units_hint || (li.units || 1) !== 1 || !li.found_in_fee_schedule) return null;
+  return (
+    <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-md bg-warn-bg px-3 py-2 font-sans text-sm text-ink">
+      <span>Your bill may show {li.units_hint} units on this line.</span>
+      <button
+        type="button"
+        onClick={() => onUnits(li.index, li.units_hint)}
+        className="font-medium text-brand-700 underline underline-offset-2 hover:text-brand-900"
+      >
+        Use {li.units_hint} units
+      </button>
+    </div>
   );
 }
 
@@ -141,8 +177,11 @@ export default function ResultsTable({ lineItems, summary, onRetry, onManual, on
   if (!lineItems.length) return <EmptyState onRetry={onRetry} onManual={onManual} />;
 
   const rows = sortForDisplay(lineItems).map((li) => ({ li, status: rowStatus(li) }));
-  const unitsCell = (li) =>
-    onUnits ? <UnitsInput li={li} onUnits={onUnits} label={`Units for ${li.code}`} /> : <span>{li.units || 1}</span>;
+  // Units only change the comparison for a checked code, so unverified lines get none.
+  const unitsCell = (li) => {
+    if (!li.found_in_fee_schedule) return <span className="text-muted">-</span>;
+    return onUnits ? <UnitsInput li={li} onUnits={onUnits} label={`Units for ${li.code}`} /> : <span>{li.units || 1}</span>;
+  };
 
   return (
     <div className="space-y-6">
@@ -187,10 +226,13 @@ export default function ResultsTable({ lineItems, summary, onRetry, onManual, on
                 <dd className={status === "far" ? "font-semibold text-flag" : "text-ink"}>{multipleText(li) ?? "-"}</dd>
               </div>
             </dl>
-            <div className="mt-3 flex items-center gap-2 font-sans text-xs text-muted">
-              <span aria-hidden={onUnits ? "true" : undefined}>Units</span>
-              {unitsCell(li)}
-            </div>
+            {li.found_in_fee_schedule && (
+              <div className="mt-3 flex items-center gap-2 font-sans text-xs text-muted">
+                <span aria-hidden={onUnits ? "true" : undefined}>Units</span>
+                {unitsCell(li)}
+              </div>
+            )}
+            <UnitsHint li={li} onUnits={onUnits} />
           </li>
         ))}
       </ul>
@@ -236,6 +278,7 @@ export default function ResultsTable({ lineItems, summary, onRetry, onManual, on
                 </td>
                 <td className="border-t border-line px-4 py-3">
                   <StatusBadge status={status} />
+                  <UnitsHint li={li} onUnits={onUnits} />
                 </td>
               </tr>
             ))}

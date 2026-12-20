@@ -94,7 +94,7 @@ export default function ManualEntry({ onSubmit, submitting }) {
               error={errors[r.id]?.code}
               inputMode="numeric"
               placeholder="e.g. 99213"
-              className="w-28"
+              className="w-32"
             />
             <Input
               id={`${baseId}-${r.id}-charged`}

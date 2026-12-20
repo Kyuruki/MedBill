@@ -117,7 +117,7 @@ export const STEPS = [
   {
     n: "04",
     title: "See how each line compares",
-    body: "Every line shows what you were charged as a multiple of the Medicare reference rate, labelled Near (under 2×), Above (2× to 5×) or Far above (5× or more). If any are 2× or more, you can draft a letter asking for a review.",
+    body: "Every line shows what you were charged as a multiple of the Medicare reference rate, labelled Near (under 2×), Above (2× to 5×) or Far above (5× or more). If any are 2× or more, you can have an AI draft a letter asking for a review, from those figures only.",
   },
 ];
 

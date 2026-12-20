@@ -50,3 +50,14 @@ test("skip link is the first tab stop and targets main", async ({ page }) => {
   await expect(skip).toBeFocused();
   await expect(skip).toHaveAttribute("href", "#main");
 });
+
+test("on a phone the menu reaches Privacy, and its processor list isn't cut off", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/");
+  await page.getByRole("button", { name: /menu/i }).click();
+  await page.getByRole("navigation", { name: "Primary mobile" }).getByRole("link", { name: "Privacy" }).click();
+  await expect(page).toHaveURL(/\/privacy$/);
+  await expect(page.getByRole("list", { name: "Who processes your data" }).getByText("Anthropic")).toBeVisible();
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
+  expect(overflow).toBe(false);
+});

@@ -41,13 +41,17 @@ export default function LetterPanel({
 }) {
   const letterRef = useRef(null);
   const hadLetter = useRef(false);
+  const original = useRef(null); // the letter as drafted, to tell whether it was edited
   const flashTimer = useRef(null);
   const [copyMsg, setCopyMsg] = useState("");
 
   // Focus the letter when one arrives (not on every keystroke while editing it), so
   // keyboard/AT users land on it.
   useEffect(() => {
-    if (letter != null && !hadLetter.current) letterRef.current?.focus();
+    if (letter != null && !hadLetter.current) {
+      original.current = letter;
+      letterRef.current?.focus();
+    }
     hadLetter.current = letter != null;
   }, [letter]);
 
@@ -134,7 +138,24 @@ export default function LetterPanel({
             </p>
 
             <div className="mt-4">
-              <Button type="button" size="lg" onClick={onGenerate} disabled={loading} aria-busy={loading}>
+              <Button
+                type="button"
+                size="lg"
+                // Once there's a letter, redrafting is the secondary action, and it asks before
+                // replacing edits (each draft also counts toward the hourly limit).
+                variant={letter != null ? "secondary" : "primary"}
+                onClick={() => {
+                  if (
+                    letter != null &&
+                    letter !== original.current &&
+                    !window.confirm("Draft a new letter? This replaces your edited letter and uses one of your 5 drafts an hour.")
+                  )
+                    return;
+                  onGenerate();
+                }}
+                disabled={loading}
+                aria-busy={loading}
+              >
                 {loading ? "Drafting…" : letter != null ? "Draft again" : "Generate dispute letter"}
               </Button>
               {loading && <p className="mt-2 text-sm text-muted">This usually takes 5 to 15 seconds.</p>}

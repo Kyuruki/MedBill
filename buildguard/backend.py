@@ -124,6 +124,10 @@ NON_ITEM_LINE = re.compile(
 # "AUSTIN TX 78704" — a US ZIP right after a state abbreviation is never a CPT code.
 # 10021 and 11042 are simultaneously real ZIPs and real CPT codes, so this matters.
 ZIP_AFTER_STATE = re.compile(r"\b[A-Za-z]{2}\.?\s+(\d{5})(?:-\d{4})?\b")
+# A small whole number standing alone right before the first amount, after the code:
+# "85025 Complete blood count 3 $90.00". It is usually the Qty column, but a description
+# can end in a number too, so it is only ever offered to the user as a hint, never applied.
+QTY_BEFORE_AMOUNT = re.compile(r"(?:^|\s)(\d{1,3})\s*$")
 
 
 # ---------------------------------------------------------------------------
@@ -309,10 +313,15 @@ def extract_line_items(text: str) -> list[dict]:
         amounts = [float(m.replace(",", "")) for m in money_matches]
         if amounts[0] > MAX_CHARGED_AMOUNT:
             continue
+        first_money = MONEY_PATTERN.search(line)
+        between = line[code_match.end():first_money.start()] if first_money.start() > code_match.end() else ""
+        qty = QTY_BEFORE_AMOUNT.search(between)
+        units_hint = int(qty.group(1)) if qty and 2 <= int(qty.group(1)) <= MAX_UNITS else None
         line_items.append(
             {
                 "code": code_match.group(1),
                 "charged": amounts[0],
+                "units_hint": units_hint,
                 "allowed_on_bill": amounts[1] if len(amounts) > 1 else None,
                 "balance_on_bill": amounts[2] if len(amounts) > 2 else None,
             }
@@ -563,16 +572,16 @@ def build_letter_user_content(req: GenerateLetterRequest, verified: list[dict]) 
         units = li.get("units") or 1
         if units > 1:
             rate = (
-                f"Medicare reference rate ${li['medicare_rate']:.2f} per unit, "
-                f"${li['medicare_rate'] * units:.2f} for {units} units ({source_label})"
+                f"Medicare reference rate ${li['medicare_rate']:,.2f} per unit, "
+                f"${li['medicare_rate'] * units:,.2f} for {units} units ({source_label})"
             )
-            billed = f"billed ${li['charged']:.2f} for {units} units"
+            billed = f"billed ${li['charged']:,.2f} for {units} units"
         else:
-            rate = f"Medicare reference rate ${li['medicare_rate']:.2f} ({source_label})"
-            billed = f"billed ${li['charged']:.2f}"
+            rate = f"Medicare reference rate ${li['medicare_rate']:,.2f} ({source_label})"
+            billed = f"billed ${li['charged']:,.2f}"
         lines.append(
             f"- CPT/HCPCS {li['code']}: {billed}, {rate}, "
-            f"difference ${li['overcharge_amount']:.2f} ({multiple})"
+            f"difference ${li['overcharge_amount']:,.2f} ({multiple})"
         )
     items_block = "\n".join(lines)
 
