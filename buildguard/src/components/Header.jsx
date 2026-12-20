@@ -65,7 +65,7 @@ export default function Header() {
 
       <nav id="mobile-nav" aria-label="Primary mobile" hidden={!open} className="border-t border-line bg-paper md:hidden">
         <Container className="flex flex-col gap-1 py-3">
-          {NAV.map((item) => (
+          {[...NAV, { to: "/privacy", label: "Privacy" }].map((item) => (
             <NavLink
               key={item.to}
               to={item.to}

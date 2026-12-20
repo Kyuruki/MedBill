@@ -38,13 +38,13 @@ export default function LedgerDemo() {
                 <tr key={r.code} className="border-t border-line/70 align-top">
                   <th scope="row" className="py-3 pr-2 font-normal">
                     <span className="font-semibold text-ink">{r.code}</span>
-                    <span className="mt-0.5 block max-w-[16ch] truncate font-sans text-xs text-muted">{r.label}</span>
+                    <span className="mt-0.5 block max-w-[18ch] font-sans text-xs leading-snug text-muted">{r.label}</span>
                   </th>
                   <td className="py-3 pr-2 text-right text-ink">{money(r.billed)}</td>
                   <td className="py-3 pr-2 text-right text-ink-soft">{money(r.ref)}</td>
                   <td className="py-3 pl-2 text-right">
                     <span className={mult >= 5 ? "font-semibold text-flag" : "font-semibold text-ink"}>
-                      {mult.toFixed(1)}×
+                      {mult.toFixed(2)}×
                     </span>
                   </td>
                 </tr>
@@ -56,7 +56,7 @@ export default function LedgerDemo() {
 
       <figcaption className="flex items-center justify-between border-t border-line bg-paper-2 px-5 py-3 text-sm">
         <span className="font-medium text-ink">Highest vs. reference</span>
-        <span className="tnums font-mono font-semibold text-flag">{MAX_MULTIPLE.toFixed(1)}×</span>
+        <span className="tnums font-mono font-semibold text-flag">{MAX_MULTIPLE.toFixed(2)}×</span>
       </figcaption>
     </figure>
   );

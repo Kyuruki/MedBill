@@ -239,7 +239,7 @@ class TestLookup:
     def test_a_letterhead_placeholder_from_the_model_is_removed(self, fee_schedule, monkeypatch):
         class Messages:
             def create(self, **kwargs):
-                text = "[Letterhead or Patient Contact Information]\n\nDecember 1, 2026\n\nDear Billing,"
+                text = "[Letterhead or Patient Contact Information]\n\nDecember 1, 2026\n\n**Dear Billing,**"
                 return types.SimpleNamespace(content=[types.SimpleNamespace(text=text)])
 
         class Anthropic:

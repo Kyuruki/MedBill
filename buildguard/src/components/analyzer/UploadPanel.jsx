@@ -52,11 +52,9 @@ export default function UploadPanel({ ref, file, onFile, onAnalyze, analyzing })
           {file ? (
             "Choose a different file"
           ) : (
-            <>
-              {/* Touch screens can't drag; their file picker offers the camera instead. */}
-              <span className="pointer-coarse:hidden">Drag a bill here, or choose a file</span>
-              <span className="hidden pointer-coarse:inline">Take a photo of your bill, or choose a file</span>
-            </>
+            // One label for every device: phones offer the camera in the file picker, and
+            // detecting touch screens proved unreliable.
+            "Choose a file or take a photo of your bill (or drag it here)"
           )}
         </span>
         <span id={hintId} className="mt-1 text-sm text-muted">

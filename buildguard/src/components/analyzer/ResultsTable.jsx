@@ -1,3 +1,4 @@
+import { useId, useState } from "react";
 import { Button } from "../ui.jsx";
 
 const USD = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
@@ -9,6 +10,7 @@ const STATUS = {
   near: { label: "Near reference", cls: "bg-ok-bg text-ok" },
   // Neutral, not amber: an unchecked code is missing information, not a warning sign.
   unverified: { label: "Unverified", cls: "bg-paper-2 text-ink-soft ring-1 ring-inset ring-line" },
+  check: { label: "Check units", cls: "bg-warn-bg text-warn ring-1 ring-inset ring-warn/30" },
 };
 
 function StatusBadge({ status }) {
@@ -26,31 +28,125 @@ function StatusBadge({ status }) {
 // stops being ordinary: ~2x is the usual reasonable-charge line, 5x and up is an outlier.
 function rowStatus(li) {
   if (!li.found_in_fee_schedule) return "unverified";
+  // A likely quantity not yet confirmed: its one-unit multiple isn't a verdict yet.
+  if (li.units_hint && !li.units_confirmed) return "check";
   const multiple = li.overcharge_multiple || 0;
   if (multiple >= 5) return "far";
   if (multiple >= 2) return "above";
   return "near";
 }
 
-// Highest multiple first so the rows worth reading are on top; unverified rows last.
-// Stable sort keeps bill order among equals.
-function sortForDisplay(lineItems) {
-  const key = (li) => (li.found_in_fee_schedule && li.overcharge_multiple != null ? li.overcharge_multiple : -1);
-  return [...lineItems].sort((a, b) => key(b) - key(a));
+
+// Shows the line's units; while what's typed isn't a valid count it shows that text
+// with an error, and the line keeps its last valid units. Leaving the box reverts it.
+function UnitsInput({ li, onUnits, label }) {
+  const [draft, setDraft] = useState(null);
+  const errorId = useId();
+  return (
+    <span className="inline-flex flex-col items-end">
+      <input
+        type="number"
+        inputMode="numeric"
+        min={1}
+        max={999}
+        value={draft ?? String(li.units || 1)}
+        aria-label={label}
+        aria-invalid={draft !== null || undefined}
+        aria-describedby={draft !== null ? errorId : undefined}
+        onChange={(e) => {
+          const n = Number(e.target.value);
+          if (e.target.value !== "" && Number.isInteger(n) && n >= 1 && n <= 999) {
+            setDraft(null);
+            onUnits(li.index, n);
+          } else setDraft(e.target.value);
+        }}
+        onBlur={() => setDraft(null)}
+        className={`tnums w-16 rounded-md border bg-paper px-2 py-1 text-right font-mono text-sm text-ink focus-visible:border-brand-500 ${draft !== null ? "border-flag" : "border-line"}`}
+      />
+      {draft !== null && (
+        <span id={errorId} className="mt-1 font-sans text-xs font-medium text-flag">
+          Whole number, 1 to 999
+        </span>
+      )}
+    </span>
+  );
+}
+
+// The backend spots a likely Qty right before the amount. It's only a suggestion: the
+// person checks their bill and applies it with one tap.
+const HINT_BUTTON = "font-medium text-brand-700 underline underline-offset-2 hover:text-brand-900";
+
+function UnitsHint({ li, onUnits }) {
+  if (!onUnits || !li.units_hint || li.units_confirmed || !li.found_in_fee_schedule) return null;
+  return (
+    <div className="mt-2 rounded-md bg-warn-bg px-3 py-2 font-sans text-sm text-ink">
+      <p>
+        Your bill may show {li.units_hint} units on this line. The figures above are for 1 unit until you confirm.
+      </p>
+      <p className="mt-1 flex flex-wrap gap-x-4 gap-y-1">
+        <button type="button" onClick={() => onUnits(li.index, li.units_hint)} className={HINT_BUTTON}>
+          Use {li.units_hint} units
+        </button>
+        <button type="button" onClick={() => onUnits(li.index, 1)} className={HINT_BUTTON}>
+          It's 1 unit
+        </button>
+      </p>
+    </div>
+  );
+}
+
+function UnverifiedNote({ li }) {
+  if (li.found_in_fee_schedule) return null;
+  return (
+    <p className="mt-2 font-sans text-xs text-ink-soft">
+      Not in the CMS data, so not checked and not in the letter. You can still ask the provider about it.
+    </p>
+  );
+}
+
+const LEGEND = [
+  ["check", "your bill may show several units on this line; confirm them to see its real comparison."],
+  ["near", "under 2×. Below what private insurers typically pay (about 2 to 2.5× Medicare on average)."],
+  ["above", "2× to 5×. Around or above typical private prices; reasonable to ask about."],
+  ["far", "5× or more. An outlier worth questioning."],
+  ["unverified", "code not in the CMS data, so not checked."],
+];
+
+function Legend({ showCheck }) {
+  return (
+    <details className="rounded-[var(--radius-card)] border border-line px-4 py-3 text-sm text-ink-soft" open>
+      <summary className="cursor-pointer font-medium text-ink">What the labels mean</summary>
+      <ul className="mt-3 space-y-2">
+        {LEGEND.filter(([status]) => showCheck || status !== "check").map(([status, text]) => (
+          <li key={status} className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+            <StatusBadge status={status} />
+            <span>{text}</span>
+          </li>
+        ))}
+      </ul>
+    </details>
+  );
 }
 
 // The reference for a line is the per-unit rate times its units.
 const referenceText = (li) => (li.medicare_rate != null ? money(li.medicare_rate * (li.units || 1)) : "-");
-const unitsText = (li) => (li.units > 1 ? `${li.units} units` : null);
+// "3 × $7.77" under the reference when it covers more than one unit.
+const perUnitNote = (li) =>
+  li.medicare_rate != null && li.units > 1 ? (
+    <span className="block font-sans text-xs text-muted">
+      {li.units} × {money(li.medicare_rate)}
+    </span>
+  ) : null;
 
 const multipleText = (li) => (li.overcharge_multiple != null ? `${li.overcharge_multiple.toFixed(2)}×` : null);
 
-function Stat({ label, value, tone = "ink" }) {
+function Stat({ label, value, note, tone = "ink" }) {
   const tones = { ink: "text-ink", flag: "text-flag" };
   return (
     <div>
       <dt className="text-xs font-medium uppercase tracking-wide text-muted">{label}</dt>
       <dd className={`tnums mt-1 font-mono text-2xl font-semibold ${tones[tone]}`}>{value}</dd>
+      {note && <dd className="font-sans text-xs text-muted">{note}</dd>}
     </div>
   );
 }
@@ -58,8 +154,7 @@ function Stat({ label, value, tone = "ink" }) {
 function EmptyState({ onRetry, onManual }) {
   return (
     <div className="rounded-[var(--radius-card)] border border-line bg-paper-2 p-6">
-      <p className="font-semibold text-ink">No billing line items found</p>
-      <p className="mt-1 max-w-prose text-sm text-ink-soft">
+      <p className="max-w-prose text-sm text-ink-soft">
         We couldn't read any lines with both a 5-digit code and a dollar amount. That usually means the photo or page
         wasn't the right one, not that your bill is fine. Things that usually help:
       </p>
@@ -85,10 +180,16 @@ function EmptyState({ onRetry, onManual }) {
   );
 }
 
-export default function ResultsTable({ lineItems, summary, onRetry, onManual }) {
+export default function ResultsTable({ lineItems, summary, onRetry, onManual, onUnits }) {
   if (!lineItems.length) return <EmptyState onRetry={onRetry} onManual={onManual} />;
 
-  const rows = sortForDisplay(lineItems).map((li) => ({ li, status: rowStatus(li) }));
+  // Bill order, so each line is easy to find on the paper bill; the summary names the top one.
+  const rows = lineItems.map((li, index) => ({ li: { ...li, index }, status: rowStatus(li) }));
+  // Units only change the comparison for a checked code, so unverified lines get none.
+  const unitsCell = (li) => {
+    if (!li.found_in_fee_schedule) return <span className="text-muted">-</span>;
+    return onUnits ? <UnitsInput li={li} onUnits={onUnits} label={`Units for ${li.code}`} /> : <span>{li.units || 1}</span>;
+  };
 
   return (
     <div className="space-y-6">
@@ -96,25 +197,25 @@ export default function ResultsTable({ lineItems, summary, onRetry, onManual }) 
         <Stat label="Total charged" value={money(summary.totalCharged)} />
         <Stat
           label="Highest vs. reference"
-          value={summary.maxMultiple ? `${summary.maxMultiple.toFixed(1)}×` : "-"}
+          value={summary.maxMultiple ? `${summary.maxMultiple.toFixed(2)}×` : "-"}
+          note={summary.maxCode ? `code ${summary.maxCode}` : undefined}
           tone={summary.maxMultiple >= 5 ? "flag" : "ink"}
         />
         <Stat label="Codes we could check" value={`${summary.verifiedCount} / ${summary.total}`} />
       </dl>
 
+      <Legend showCheck={rows.some((r) => r.status === "check")} />
+
       {/* Phones: one card per line, so the multiple and status are visible without
           scrolling sideways. display:none keeps only one layout in the a11y tree. */}
       <ul aria-label="Line items compared to CMS Medicare reference rates" className="space-y-3 sm:hidden">
-        {rows.map(({ li, status }, i) => (
+        {rows.map(({ li, status }) => (
           <li
-            key={i}
+            key={li.index}
             className={`rounded-[var(--radius-card)] border p-4 ${status === "far" ? "border-flag/30 bg-flag-bg/40" : "border-line"}`}
           >
             <div className="flex items-center justify-between gap-3">
-              <span className="font-mono text-base font-semibold text-ink">
-                {li.code}
-                {unitsText(li) && <span className="ml-2 font-sans text-xs font-normal text-muted">{unitsText(li)}</span>}
-              </span>
+              <span className="font-mono text-base font-semibold text-ink">{li.code}</span>
               <StatusBadge status={status} />
             </div>
             <dl className="tnums mt-3 grid grid-cols-3 gap-2 font-mono text-sm">
@@ -124,13 +225,24 @@ export default function ResultsTable({ lineItems, summary, onRetry, onManual }) 
               </div>
               <div>
                 <dt className="font-sans text-xs text-muted">Medicare</dt>
-                <dd className="text-ink-soft">{referenceText(li)}</dd>
+                <dd className="text-ink-soft">
+                  {referenceText(li)}
+                  {perUnitNote(li)}
+                </dd>
               </div>
               <div>
                 <dt className="font-sans text-xs text-muted">vs. reference</dt>
                 <dd className={status === "far" ? "font-semibold text-flag" : "text-ink"}>{multipleText(li) ?? "-"}</dd>
               </div>
             </dl>
+            {li.found_in_fee_schedule && (
+              <div className="mt-3 flex items-center gap-2 font-sans text-xs text-muted">
+                <span aria-hidden={onUnits ? "true" : undefined}>Units</span>
+                {unitsCell(li)}
+              </div>
+            )}
+            <UnitsHint li={li} onUnits={onUnits} />
+            <UnverifiedNote li={li} />
           </li>
         ))}
       </ul>
@@ -142,14 +254,15 @@ export default function ResultsTable({ lineItems, summary, onRetry, onManual }) 
         tabIndex={0}
         className="hidden overflow-x-auto rounded-[var(--radius-card)] border border-line sm:block"
       >
-        <table className="w-full min-w-[36rem] border-collapse text-left">
+        <table className="w-full min-w-[40rem] border-collapse text-left">
           <caption className="sr-only">
-            Each billing code with the amount charged, the CMS Medicare reference rate, the charge as a multiple of that
-            rate, and its status, highest multiple first.
+            Each billing code with its units, the amount charged, the CMS Medicare reference rate for those units, the
+            charge as a multiple of that rate, and its status, in the order they appear on the bill.
           </caption>
           <thead>
             <tr className="border-b border-line bg-paper-2 text-xs uppercase tracking-wide text-muted">
               <th scope="col" className="px-4 py-3 font-medium">Code</th>
+              <th scope="col" className="px-4 py-3 text-right font-medium">Units</th>
               <th scope="col" className="px-4 py-3 text-right font-medium">Charged</th>
               <th scope="col" className="px-4 py-3 text-right font-medium">Medicare</th>
               <th scope="col" className="px-4 py-3 text-right font-medium">vs. reference</th>
@@ -157,14 +270,15 @@ export default function ResultsTable({ lineItems, summary, onRetry, onManual }) 
             </tr>
           </thead>
           <tbody className="tnums font-mono text-sm">
-            {rows.map(({ li, status }, i) => (
-              <tr key={i} className={status === "far" ? "bg-flag-bg/40" : ""}>
-                <th scope="row" className="border-t border-line px-4 py-3 font-semibold text-ink">
-                  {li.code}
-                  {unitsText(li) && <span className="ml-2 font-sans text-xs font-normal text-muted">{unitsText(li)}</span>}
-                </th>
+            {rows.map(({ li, status }) => (
+              <tr key={li.index} className={status === "far" ? "bg-flag-bg/40" : ""}>
+                <th scope="row" className="border-t border-line px-4 py-3 font-semibold text-ink">{li.code}</th>
+                <td className="border-t border-line px-4 py-2 text-right">{unitsCell(li)}</td>
                 <td className="border-t border-line px-4 py-3 text-right text-ink">{money(li.charged)}</td>
-                <td className="border-t border-line px-4 py-3 text-right text-ink-soft">{referenceText(li)}</td>
+                <td className="border-t border-line px-4 py-3 text-right text-ink-soft">
+                  {referenceText(li)}
+                  {perUnitNote(li)}
+                </td>
                 <td className="border-t border-line px-4 py-3 text-right">
                   {multipleText(li) ? (
                     <span className={status === "far" ? "font-semibold text-flag" : "text-ink"}>{multipleText(li)}</span>
@@ -174,6 +288,8 @@ export default function ResultsTable({ lineItems, summary, onRetry, onManual }) 
                 </td>
                 <td className="border-t border-line px-4 py-3">
                   <StatusBadge status={status} />
+                  <UnitsHint li={li} onUnits={onUnits} />
+                  <UnverifiedNote li={li} />
                 </td>
               </tr>
             ))}

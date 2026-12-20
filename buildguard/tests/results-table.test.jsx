@@ -18,7 +18,7 @@ function statuses(lineItems) {
   );
   return [...html.matchAll(/<tr[^>]*>.*?<\/tr>/g)]
     .slice(1) // header row
-    .map((row) => row[0].match(/(Far above reference|Above reference|Near reference|Unverified)/)[1]);
+    .map((row) => row[0].match(/(Far above reference|Above reference|Near reference|Unverified|Check units)/)[1]);
 }
 
 describe("ResultsTable status bands", () => {
@@ -47,17 +47,17 @@ describe("ResultsTable status bands", () => {
 
   it("renders the empty state instead of a table when nothing was extracted", () => {
     const html = renderToStaticMarkup(<ResultsTable lineItems={[]} summary={{}} />);
-    expect(html).toContain("No billing line items found");
+    expect(html).toContain("read any lines with both a 5-digit code");
     expect(html).not.toContain("<table");
   });
 
-  it("sorts by multiple, highest first, with unverified rows last", () => {
+  it("keeps lines in bill order, so they match the paper bill", () => {
     const rows = [item("11111", 1.2), item("99999", 9, false), item("22222", 8), item("33333", 3)];
     const html = renderToStaticMarkup(
       <ResultsTable lineItems={rows} summary={{ totalCharged: 0, maxMultiple: 0, verifiedCount: 0, total: 0 }} />,
     );
     const codes = [...html.matchAll(/<th scope="row"[^>]*>(\d{5})<\/th>/g)].map((m) => m[1]);
-    expect(codes).toEqual(["22222", "33333", "11111", "99999"]);
+    expect(codes).toEqual(["11111", "99999", "22222", "33333"]);
   });
 
   it("formats money with thousands separators", () => {
@@ -87,13 +87,63 @@ describe("ResultsTable status bands", () => {
     const html = renderToStaticMarkup(
       <ResultsTable lineItems={[li]} summary={{ totalCharged: 90, maxMultiple: 3.86, verifiedCount: 1, total: 1 }} />,
     );
-    expect(html).toContain("3 units");
+    expect(html).toMatch(/Units<\/span><span>3<\/span>/);
     expect(html).toContain("$23.31");
-    expect(html).not.toContain("$7.77");
+    expect(html).toContain("3 × $7.77"); // how the reference was built
   });
 
   it("the empty state offers manual entry only when given a handler", () => {
     expect(renderToStaticMarkup(<ResultsTable lineItems={[]} summary={{}} onManual={() => {}} />)).toContain("Type the codes in instead");
     expect(renderToStaticMarkup(<ResultsTable lineItems={[]} summary={{}} />)).not.toContain("Type the codes in instead");
+  });
+
+  it("the legend only explains Check units when a line has it", () => {
+    const summary = { totalCharged: 0, maxMultiple: 0, verifiedCount: 1, total: 1 };
+    expect(renderToStaticMarkup(<ResultsTable lineItems={[item("99213", 3)]} summary={summary} />)).not.toContain("confirm them to see");
+    expect(
+      renderToStaticMarkup(<ResultsTable lineItems={[{ ...item("85025", 11), units_hint: 3 }]} summary={summary} />),
+    ).toContain("confirm them to see");
+  });
+
+  it("shows the label legend with the 2x and 5x cutoffs", () => {
+    const html = renderToStaticMarkup(
+      <ResultsTable lineItems={[item("99213", 3)]} summary={{ totalCharged: 0, maxMultiple: 3, verifiedCount: 1, total: 1 }} />,
+    );
+    expect(html).toContain("What the labels mean");
+    expect(html).toContain("under 2×");
+    expect(html).toContain("2× to 5×");
+    expect(html).toContain("5× or more");
+  });
+
+  it("offers a Units box per line only when units can be edited", () => {
+    const props = { lineItems: [item("99213", 3)], summary: { totalCharged: 0, maxMultiple: 3, verifiedCount: 1, total: 1 } };
+    expect(renderToStaticMarkup(<ResultsTable {...props} onUnits={() => {}} />)).toContain('aria-label="Units for 99213"');
+    expect(renderToStaticMarkup(<ResultsTable {...props} />)).not.toContain('aria-label="Units for 99213"');
+  });
+
+  it("a line with an unconfirmed quantity is 'Check units', not a verdict", () => {
+    const li = { ...item("85025", 11.58), units_hint: 3 };
+    const html = renderToStaticMarkup(
+      <ResultsTable lineItems={[li]} summary={{ totalCharged: 0, maxMultiple: 0, verifiedCount: 1, total: 1 }} onUnits={() => {}} />,
+    );
+    expect(statuses([li])).toEqual(["Check units"]);
+    expect(html).toContain("Use 3 units");
+    expect(html).toContain("It&#x27;s 1 unit");
+    // Confirmed: back to a normal band, no prompt.
+    expect(statuses([{ ...li, units_confirmed: true }])).toEqual(["Far above reference"]);
+  });
+
+  it("an unverified line says it isn't checked or in the letter", () => {
+    const html = renderToStaticMarkup(
+      <ResultsTable lineItems={[item("99999", 9, false)]} summary={{ totalCharged: 0, maxMultiple: 0, verifiedCount: 0, total: 1 }} />,
+    );
+    expect(html).toContain("not checked and not in the letter");
+  });
+
+  it("the highest multiple names its code", () => {
+    const html = renderToStaticMarkup(
+      <ResultsTable lineItems={[item("70450", 13.16)]} summary={{ totalCharged: 0, maxMultiple: 13.16, maxCode: "70450", verifiedCount: 1, total: 1 }} />,
+    );
+    expect(html).toContain("code 70450");
   });
 });

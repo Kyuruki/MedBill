@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { Link } from "react-router-dom";
 import { Container, Eyebrow, Callout } from "../components/ui.jsx";
 import UploadPanel from "../components/analyzer/UploadPanel.jsx";
 import ResultsTable from "../components/analyzer/ResultsTable.jsx";
@@ -12,6 +13,8 @@ import { DISCLAIMER, SAMPLE_ROWS } from "../content.js";
 const MAX_UPLOAD_BYTES = 4 * 1024 * 1024;
 const TOO_LARGE_MESSAGE =
   "That file is too large to upload (the limit is 4 MB). Phone photos are often bigger than this: try screenshotting the bill, or scanning it to PDF.";
+const ACCEPTED_TYPES = ["image/png", "image/jpeg", "application/pdf"];
+const WRONG_TYPE_MESSAGE = "That file type isn't supported. Upload a PNG or JPEG photo, or a PDF, of your itemized bill.";
 const NETWORK_MESSAGE = "We couldn't reach the server. Check your connection and try again.";
 // Modal scales to zero, so the first request after a quiet spell waits for a container.
 const SLOW_AFTER_MS = 8000;
@@ -33,6 +36,23 @@ const SAMPLE_RESULT = {
   })),
 };
 
+// Re-derive a line's comparison for a units count the user set. Display only: the
+// letter endpoint re-verifies every line server-side from code, charged and units.
+function withUnits(li, units) {
+  const base = { ...li, units, units_confirmed: true };
+  if (!li.found_in_fee_schedule || li.medicare_rate == null) return base;
+  const reference = li.medicare_rate * units;
+  return {
+    ...base,
+    overcharge_amount: Math.round((li.charged - reference) * 100) / 100,
+    overcharge_multiple: Math.round((li.charged / reference) * 100) / 100,
+  };
+}
+
+// A line where the bill seems to show a quantity the person hasn't confirmed yet. Its
+// multiple is for one unit, so it stays out of the summary and the letter until then.
+const unitsPending = (li) => Boolean(li.units_hint && !li.units_confirmed && li.found_in_fee_schedule);
+
 // Errors we wrote are safe to show; anything else (a TypeError from fetch, a JSON
 // SyntaxError) is browser text the user can't act on.
 const userError = (message) => Object.assign(new Error(message), { forUser: true });
@@ -41,10 +61,22 @@ function errorText(err, fallback) {
   return err instanceof TypeError ? NETWORK_MESSAGE : fallback;
 }
 
+// "about 18 minutes" from a Retry-After in seconds; null when there isn't one.
+function waitText(retryAfter) {
+  const seconds = Number(retryAfter);
+  if (!Number.isFinite(seconds) || seconds <= 0) return null;
+  if (seconds < 90) return "about a minute";
+  return `about ${Math.ceil(seconds / 60)} minutes`;
+}
+
 async function readError(response, fallback) {
   if (response.status === 413) return userError(TOO_LARGE_MESSAGE);
   const body = await response.json().catch(() => null);
-  return userError(body?.detail || fallback);
+  const message = body?.detail || fallback;
+  // A limit message should say when it lifts. Limits count per network address, so
+  // other people on the same Wi-Fi share them.
+  const wait = response.status === 429 ? waitText(response.headers.get("Retry-After")) : null;
+  return userError(wait ? `${message} You can try again in ${wait}. (Limits are per network, so others on your Wi-Fi count too.)` : message);
 }
 
 const LINK = "font-medium text-brand-700 underline underline-offset-2 hover:text-brand-900";
@@ -60,6 +92,8 @@ export default function Analyzer() {
   const sample = source === "sample";
   const [manualOpen, setManualOpen] = useState(false);
   const [lookingUp, setLookingUp] = useState(false);
+  // Units the user set on result lines, by line index (uploads can't read quantities).
+  const [unitEdits, setUnitEdits] = useState({});
 
   const [details, setDetails] = useState(EMPTY_DETAILS);
   const [letterLoading, setLetterLoading] = useState(false);
@@ -67,13 +101,20 @@ export default function Analyzer() {
   const [letter, setLetter] = useState(null);
 
   const inputRef = useRef(null);
+  const retryRef = useRef(false);
   const resultsRef = useRef(null);
 
-  const lineItems = useMemo(() => result?.line_items ?? [], [result]);
+  const lineItems = useMemo(
+    () => (result?.line_items ?? []).map((li, i) => (unitEdits[i] ? withUnits(li, unitEdits[i]) : li)),
+    [result, unitEdits],
+  );
 
   const summary = useMemo(() => {
-    const overcharged = lineItems.filter((li) => li.found_in_fee_schedule && li.overcharge_amount > 0);
+    const overcharged = lineItems.filter((li) => li.found_in_fee_schedule && li.overcharge_amount > 0 && !unitsPending(li));
+    const top = overcharged.reduce((best, li) => (!best || li.overcharge_multiple > best.overcharge_multiple ? li : best), null);
     return {
+      pendingCount: lineItems.filter(unitsPending).length,
+      maxCode: top?.code ?? null,
       letterCount: overcharged.filter((li) => li.overcharge_multiple >= LETTER_MIN_MULTIPLE).length,
       total: lineItems.length,
       verifiedCount: lineItems.filter((li) => li.found_in_fee_schedule).length,
@@ -93,24 +134,42 @@ export default function Analyzer() {
     resultsRef.current.scrollIntoView({ block: "start" });
   }, [result]);
 
+  const working = analyzing || lookingUp;
+  const statusRef = useRef(null);
+  // On a phone the status sits under the button, often below the fold: bring it up.
   useEffect(() => {
-    if (!analyzing) return;
+    if (working) statusRef.current?.scrollIntoView({ block: "nearest" });
+  }, [working]);
+  useEffect(() => {
+    if (!working) return;
     const t = setTimeout(() => setSlow(true), SLOW_AFTER_MS);
     return () => {
       clearTimeout(t);
       setSlow(false);
     };
-  }, [analyzing]);
+  }, [working]);
 
   function clearResults() {
     setResult(null);
+    setUnitEdits({});
     setSource(null);
     setLetter(null);
     setLetterError(null);
   }
 
   function handleFile(next) {
-    setAnalyzeError(next && next.size > MAX_UPLOAD_BYTES ? TOO_LARGE_MESSAGE : null);
+    let problem = null;
+    if (next && !ACCEPTED_TYPES.includes(next.type)) problem = WRONG_TYPE_MESSAGE;
+    else if (next && next.size > MAX_UPLOAD_BYTES) problem = TOO_LARGE_MESSAGE;
+    setAnalyzeError(problem);
+    // "Try another file" means analyze it: don't make them find the button again.
+    const retrying = retryRef.current;
+    retryRef.current = false;
+    if (retrying && next && !problem) {
+      setFile(next);
+      analyzeFile(next);
+      return;
+    }
     setFile(next);
     // Results belong to the file they came from; don't leave them under a new name.
     if (next) clearResults();
@@ -124,7 +183,15 @@ export default function Analyzer() {
     setResult(SAMPLE_RESULT);
   }
 
-  async function handleAnalyze() {
+  function handleAnalyze() {
+    analyzeFile(file);
+  }
+
+  async function analyzeFile(file) {
+    if (file && !ACCEPTED_TYPES.includes(file.type)) {
+      setAnalyzeError(WRONG_TYPE_MESSAGE);
+      return;
+    }
     if (file && file.size > MAX_UPLOAD_BYTES) {
       setAnalyzeError(TOO_LARGE_MESSAGE);
       return;
@@ -148,6 +215,13 @@ export default function Analyzer() {
   }
 
   function openManual() {
+    // An empty result has nothing to keep; leaving it would show under the form.
+    if (result && !lineItems.length) clearResults();
+    // Switching to typing: drop the file that didn't work, so its controls don't linger.
+    if (!lineItems.length) {
+      setFile(null);
+      setAnalyzeError(null);
+    }
     setManualOpen(true);
     // Wait for the form to render, then put the cursor in its first field.
     requestAnimationFrame(() => {
@@ -210,10 +284,14 @@ export default function Analyzer() {
   let status = "";
   if (analyzing) {
     status = slow
-      ? "Still working. The first analysis after a quiet spell can take up to a minute while the server starts."
-      : "Analyzing your bill…";
+      ? "Still working. The server was idle and is starting up, which can take up to 2 minutes. Keep this page open."
+      : "Analyzing your bill… usually 5 to 20 seconds, longer if the server has been idle.";
   } else if (lookingUp) {
-    status = "Checking your codes…";
+    status = slow
+      ? "Still working. The server was idle and is starting up, which can take up to 2 minutes. Keep this page open."
+      : "Checking your codes…";
+  } else if (result && !sample && summary.total === 0) {
+    status = "We couldn't find any billing lines in that file.";
   } else if (result && !sample) {
     status = `Analysis complete: ${summary.total} line item${summary.total === 1 ? "" : "s"}, ${summary.verifiedCount} checked against CMS rates.`;
   }
@@ -226,7 +304,7 @@ export default function Analyzer() {
           <h1 className="mt-3 text-3xl font-semibold tracking-tight text-ink sm:text-4xl">Check a medical bill</h1>
           <p className="mt-3 text-lg leading-relaxed text-ink-soft">
             Upload an itemized bill. We'll read the codes and show what each charge works out to as a multiple of the
-            CMS Medicare reference rate, then draft a letter requesting a review if any sit well above it.
+            CMS Medicare reference rate, then draft a letter requesting a review if any are 2× or more.
           </p>
         </div>
 
@@ -266,7 +344,14 @@ export default function Analyzer() {
 
           {/* Live regions stay rendered (empty:mt-0, not display:none) so screen
               readers announce text inserted into them. */}
-          <div aria-live="polite" className="mt-3 text-sm text-ink-soft empty:mt-0">
+          <div
+            ref={statusRef}
+            aria-live="polite"
+            className={`mt-3 text-sm empty:mt-0 ${working ? "flex items-center gap-3 rounded-lg border border-brand-100 bg-brand-50 px-4 py-3 font-medium text-ink" : "text-ink-soft"}`}
+          >
+            {working && (
+              <span aria-hidden="true" className="h-4 w-4 shrink-0 animate-spin rounded-full border-2 border-brand-200 border-t-brand-600" />
+            )}
             {status}
           </div>
           <div aria-live="assertive" role="alert" className="mt-3 empty:mt-0">
@@ -283,7 +368,7 @@ export default function Analyzer() {
               tabIndex={-1}
               className="scroll-mt-24 text-2xl font-semibold tracking-tight text-ink outline-none"
             >
-              {sample ? "Sample results" : "Your results"}
+              {sample ? "Sample results" : summary.total ? "Your results" : "No billing lines found"}
             </h2>
             {sample && (
               <Callout tone="warn" className="mt-3 max-w-2xl">
@@ -292,31 +377,47 @@ export default function Analyzer() {
             )}
             {source === "manual" && (
               <p className="mt-2 max-w-prose text-sm text-ink-soft">
-                Checked using the codes and amounts you typed in. Medicare rates are a benchmark, not what you owe.
+                Checked using the codes and amounts you typed in. Medicare rates are a benchmark, not what you owe. On a
+                hospital bill, Medicare also pays the hospital separately, so these multiples can read high (
+                <Link to="/faq" className={LINK}>why</Link>).
               </p>
             )}
             {source === "scan" && summary.total > 0 && (
-              <p className="mt-2 max-w-prose text-sm text-ink-soft">
-                Codes and amounts were read automatically, so check them against your bill. A line that covers several
-                units (say, 3 of the same lab test) is compared with one unit's rate here, so its multiple reads high:{" "}
-                <button type="button" onClick={openManual} className={LINK}>
-                  type it in with its units
-                </button>{" "}
-                to check it. Medicare rates are a benchmark, not what you owe.
-              </p>
+              <>
+                <p className="mt-2 max-w-prose text-sm text-ink-soft">
+                  Codes and amounts were read automatically, so check them against your bill. Medicare rates are a
+                  benchmark, not what you owe. On a hospital bill, Medicare also pays the hospital separately, so these
+                  multiples can read high (<Link to="/faq" className={LINK}>why</Link>).
+                </p>
+                <Callout tone="warn" title="Check the units on each line" className="mt-3 max-w-2xl">
+                  We read quantities when we can spot them, and ask you to confirm. Where we can't, if your bill shows
+                  more than 1 for a line (often in a Qty or Units column), set that line's Units below, or it's compared
+                  with one unit's rate and looks higher than it is.
+                </Callout>
+              </>
             )}
             <div className="mt-6">
               <ResultsTable
+                // A new result remounts the table, so Units boxes start from the new lines.
+                key={result.request_id || source}
                 lineItems={lineItems}
                 summary={summary}
-                onRetry={() => inputRef.current?.click()}
+                onRetry={() => {
+                  retryRef.current = true;
+                  inputRef.current?.click();
+                }}
                 onManual={openManual}
+                onUnits={sample ? undefined : (i, units) => setUnitEdits((u) => ({ ...u, [i]: units }))}
               />
             </div>
           </div>
           {summary.total > 0 && (
             <LetterPanel
+              // New result, fresh panel: the units tick belongs to the lines it was given for.
+              key={result.request_id || source}
               canGenerate={summary.letterCount > 0}
+              pendingUnits={summary.pendingCount}
+              source={source}
               sample={sample}
               details={details}
               onDetail={(key, value) => setDetails((d) => ({ ...d, [key]: value }))}

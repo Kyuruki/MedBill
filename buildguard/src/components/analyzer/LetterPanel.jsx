@@ -30,6 +30,8 @@ function Field({ label, hint, value, onChange, autoComplete = "off" }) {
 
 export default function LetterPanel({
   canGenerate,
+  pendingUnits = 0,
+  source,
   sample,
   details,
   onDetail,
@@ -41,13 +43,21 @@ export default function LetterPanel({
 }) {
   const letterRef = useRef(null);
   const hadLetter = useRef(false);
+  const original = useRef(null); // the letter as drafted, to tell whether it was edited
   const flashTimer = useRef(null);
   const [copyMsg, setCopyMsg] = useState("");
+  // Quantities can't always be read from an upload, so a scan's letter waits for this tick.
+  const [unitsChecked, setUnitsChecked] = useState(false);
+  const needsUnitsCheck = source === "scan" && !unitsChecked;
+  const checkId = useId();
 
   // Focus the letter when one arrives (not on every keystroke while editing it), so
   // keyboard/AT users land on it.
   useEffect(() => {
-    if (letter != null && !hadLetter.current) letterRef.current?.focus();
+    if (letter != null && !hadLetter.current) {
+      original.current = letter;
+      letterRef.current?.focus();
+    }
     hadLetter.current = letter != null;
   }, [letter]);
 
@@ -57,6 +67,18 @@ export default function LetterPanel({
     clearTimeout(flashTimer.current);
     setCopyMsg(msg);
     flashTimer.current = setTimeout(() => setCopyMsg(""), 3000);
+  }
+
+  // Redrafting replaces the letter, so it asks first when the letter was edited (each
+  // draft also counts toward the hourly limit).
+  function draft() {
+    if (
+      letter != null &&
+      letter !== original.current &&
+      !window.confirm("Draft a new letter? This replaces your edited letter and uses one of your 5 drafts an hour.")
+    )
+      return;
+    onGenerate();
   }
 
   function copy() {
@@ -90,6 +112,13 @@ export default function LetterPanel({
         check out above the CMS reference rate, you can draft a review request here.
       </p>
     );
+  } else if (pendingUnits > 0) {
+    intro = (
+      <p className="mt-2 max-w-prose text-sm text-ink-soft">
+        First confirm the units on the {pendingUnits === 1 ? "line" : `${pendingUnits} lines`} marked Check units above
+        (tap "Use … units" or "It's 1 unit"), so the letter compares {pendingUnits === 1 ? "it" : "them"} correctly.
+      </p>
+    );
   } else if (!canGenerate) {
     intro = (
       <p className="mt-2 text-sm text-ink-soft">
@@ -111,7 +140,8 @@ export default function LetterPanel({
           <>
             <p className="mt-2 max-w-prose text-sm text-ink-soft">
               Fill in what you have, or leave fields blank and the letter uses placeholders you can edit afterwards. The
-              letter only argues charges we verified at 2× or more of the CMS reference rate.
+              letter includes only charges at 2× the CMS reference rate or more (Above and Far above), and asks the
+              provider to explain or adjust them.
             </p>
 
             <div className="mt-5 grid gap-4 sm:grid-cols-2">
@@ -127,12 +157,36 @@ export default function LetterPanel({
               ))}
             </div>
 
-            <div className="mt-5">
-              <Button type="button" size="lg" onClick={onGenerate} disabled={loading} aria-busy={loading}>
-                {loading ? "Drafting…" : letter != null ? "Draft again" : "Generate dispute letter"}
-              </Button>
-              {loading && <p className="mt-2 text-sm text-muted">This usually takes 5 to 15 seconds.</p>}
-            </div>
+            <p className="mt-4 max-w-prose text-xs text-muted">
+              Drafting sends the codes, amounts, units and anything you type above to Anthropic's Claude, which writes
+              the letter. Nothing is stored. You can draft up to 5 letters an hour from
+              one network.
+            </p>
+
+            {source === "scan" && (
+              <div className="mt-4 flex items-start gap-3 rounded-lg border border-warn/30 bg-warn-bg px-4 py-3 text-sm text-ink">
+                <input
+                  id={checkId}
+                  type="checkbox"
+                  checked={unitsChecked}
+                  onChange={(e) => setUnitsChecked(e.target.checked)}
+                  className="mt-0.5 h-5 w-5 shrink-0 accent-brand-600"
+                />
+                <label htmlFor={checkId}>
+                  I checked each line's <strong className="font-semibold">Units</strong> against my bill (we can't always read
+                  quantities, so a multi-unit line compared as 1 unit looks higher than it is).
+                </label>
+              </div>
+            )}
+
+            {letter == null && (
+              <div className="mt-4">
+                <Button type="button" size="lg" onClick={draft} disabled={loading || needsUnitsCheck} aria-busy={loading}>
+                  {loading ? "Drafting…" : "Generate dispute letter"}
+                </Button>
+                {loading && <p className="mt-2 text-sm text-muted">This usually takes 5 to 15 seconds.</p>}
+              </div>
+            )}
           </>
         )}
 
@@ -144,20 +198,15 @@ export default function LetterPanel({
 
       {letter != null && (
         <div className="mt-6 print:mt-0">
-          <textarea
-            ref={letterRef}
-            aria-label="Generated dispute letter"
-            value={letter}
-            onChange={(e) => onLetterChange(e.target.value)}
-            spellCheck
-            rows={18}
-            className="block min-h-[20rem] w-full resize-y rounded-[var(--radius-card)] border border-line bg-paper-2 p-6 text-[0.95rem] leading-relaxed text-ink [field-sizing:content] focus-visible:border-brand-500 print:hidden"
-          />
-          {/* A textarea prints clipped to its box, so print a plain copy instead. */}
-          <div className="hidden whitespace-pre-wrap text-[11pt] leading-relaxed text-black print:block">{letter}</div>
-
-          <div className="mt-3 flex flex-wrap items-center gap-3 print:hidden">
-            <Button type="button" variant="secondary" onClick={copy}>Copy</Button>
+          <p className="mb-3 text-xs text-muted print:hidden">
+            You can edit the letter in the box below. Copy, download, and print use your edited version.
+            {/\[[^\]]+\]/.test(letter) && " Before sending, replace anything in [square brackets] with your details."}{" "}
+            Check every code and amount against your bill.
+          </p>
+          <div className="mb-3 flex flex-wrap items-center gap-3 print:hidden">
+            <Button type="button" variant="secondary" onClick={copy}>
+              {copyMsg.startsWith("Copied") ? "Copied ✓" : "Copy"}
+            </Button>
             <Button type="button" variant="secondary" onClick={download}>Download .txt</Button>
             <Button type="button" variant="secondary" onClick={() => window.print()}>Print</Button>
             <span
@@ -167,10 +216,26 @@ export default function LetterPanel({
               {copyMsg}
             </span>
           </div>
-          <p className="mt-3 text-xs text-muted print:hidden">
-            You can edit the letter right here. Copy, download, and print use your edited version. Check every code and
-            amount against your bill before sending.
-          </p>
+          <textarea
+            ref={letterRef}
+            aria-label="Generated dispute letter"
+            value={letter}
+            onChange={(e) => onLetterChange(e.target.value)}
+            spellCheck
+            rows={18}
+            className="block max-h-[70vh] min-h-[20rem] w-full resize-y rounded-[var(--radius-card)] border border-line bg-paper-2 p-6 text-[0.95rem] leading-relaxed text-ink [field-sizing:content] focus-visible:border-brand-500 print:hidden"
+          />
+          {/* A textarea prints clipped to its box, so print a plain copy instead. */}
+          <div className="hidden whitespace-pre-wrap text-[11pt] leading-relaxed text-black print:block">{letter}</div>
+
+          <div className="mt-6 border-t border-line pt-4 print:hidden">
+            <Button type="button" variant="secondary" onClick={draft} disabled={loading} aria-busy={loading}>
+              {loading ? "Drafting…" : "Draft again"}
+            </Button>
+            <p className="mt-2 text-xs text-muted">
+              Starts over with a new letter. Each new draft counts toward your 5 letters an hour.
+            </p>
+          </div>
         </div>
       )}
     </section>

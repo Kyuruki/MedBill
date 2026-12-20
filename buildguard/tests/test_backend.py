@@ -172,7 +172,7 @@ class TestExtractLineItems:
     def test_code_with_single_amount(self):
         items = backend.extract_line_items("99213 Office visit $250.00")
         assert items == [
-            {"code": "99213", "charged": 250.0, "allowed_on_bill": None, "balance_on_bill": None}
+            {"code": "99213", "charged": 250.0, "units_hint": None, "allowed_on_bill": None, "balance_on_bill": None}
         ]
 
     def test_three_amounts_map_to_charged_allowed_balance(self):
@@ -254,6 +254,31 @@ class TestExtractLineItems:
         items = backend.extract_line_items(text)
         assert [i["code"] for i in items] == ["99213", "70450", "36415"]
         assert [i["charged"] for i in items] == [250.0, 1450.0, 22.0]
+
+
+class TestUnitsHint:
+    @pytest.mark.parametrize("line, hint", [
+        ("11/01/2026 85025 Complete blood count 3 $90.00", 3),
+        ("85025 CBC 12 90.00", 12),
+        ("| 11/01/2026 | 85025 | Complete blood count | 3 | $90.00 |", 3),  # OCR'd table borders
+        ("85025 Complete blood count |3| $90.00", 3),
+        ("85025 Complete blood count ] 3 [ $90.00", 3),                   # borders read as brackets
+        ("85025 Complete blood count l 3 l $90.00", 3),                   # ...or as l / I
+        ("85025 Complete blood count I3! $90.00", 3),                     # ...glued to the digit
+        ("85025 Complete blood count 3 | 90.00", 3),
+        ("11/01/2026 70450 CT head without contrast 1 $1,450.00", None),  # 1 is no hint
+        ("99213 Office visit $250.00", None),                              # no qty column
+        ("80053 Vitamin B12 $30.00", None),                                # digits glued to a word
+        ("85025 CBC 1000 $90.00", None),                                   # too many digits for a qty
+        ("$90.00 85025 CBC 3", None),                                      # amount before the code
+    ])
+    def test_qty_right_before_the_amount_is_a_hint(self, line, hint):
+        [item] = backend.extract_line_items(line)
+        assert item["units_hint"] == hint
+
+    def test_hint_never_changes_the_charge(self):
+        [item] = backend.extract_line_items("85025 Complete blood count 3 $90.00")
+        assert item["charged"] == 90.0 and "units" not in item
 
 
 class TestLineItemValidation:
@@ -422,10 +447,36 @@ class TestBuildLetterUserContent:
         scan = backend.build_letter_user_content(self._request(), self._verified())
         manual = backend.build_letter_user_content(self._request(source="manual"), self._verified())
         assert "read automatically from a scanned copy" in scan
-        assert "typed in by the patient" in manual and "scanned" not in manual
+        assert "copied by hand" in manual and "scanned" not in manual
 
     def test_no_letter_message_names_the_bar(self):
         assert "2x or more" in backend.NO_LETTER_MESSAGE
+
+    def test_letter_prompt_acknowledges_hospital_facility_payments(self):
+        assert "separate facility payment" in backend.LETTER_SYSTEM_PROMPT
+
+    def test_letter_prompt_doesnt_say_how_codes_were_captured(self):
+        prompt = backend.LETTER_SYSTEM_PROMPT
+        assert "Do not say how they were taken" in prompt
+        assert "read automatically from a scanned copy of the bill, say so plainly" not in prompt
+
+    def test_letter_prompt_doesnt_demand_the_medicare_price(self):
+        assert "not a price the patient is entitled to" in backend.LETTER_SYSTEM_PROMPT
+
+    def test_letter_prompt_keeps_charges_factual(self):
+        # The UI calls 2-2.5x typical-ish; the letter must not label a 2.5x charge "significantly higher".
+        prompt = backend.LETTER_SYSTEM_PROMPT.lower()
+        assert "significantly above the reference rate" not in prompt
+        assert "do not call the charges excessive" in prompt
+
+    def test_clean_letter_strips_markdown_but_keeps_text(self):
+        raw = "[Letterhead]\n\n# RE: Review\n**Patient: Jordan**\nCPT __99213__: billed $250.00\n- 3 units"
+        assert backend.clean_letter(raw) == "RE: Review\nPatient: Jordan\nCPT 99213: billed $250.00\n- 3 units"
+
+    def test_letter_prompt_asks_for_plain_text_and_no_discrepancy_claims(self):
+        prompt = backend.LETTER_SYSTEM_PROMPT.lower()
+        assert "plain text only" in prompt and "no markdown" in prompt
+        assert "discrepancies" in prompt
 
     def test_letter_prompt_forbids_a_letterhead(self):
         assert "letterhead" in backend.LETTER_SYSTEM_PROMPT.lower()
@@ -446,6 +497,22 @@ class TestBuildLetterUserContent:
 
     def test_a_normal_first_line_is_kept(self):
         assert backend.strip_letterhead("Jane Doe\n123 Main St") == "Jane Doe\n123 Main St"
+
+    def test_letter_is_dated_today_not_with_the_statement_date(self, monkeypatch):
+        class FixedDate(backend.date):
+            @classmethod
+            def today(cls):
+                return cls(2026, 12, 20)
+
+        monkeypatch.setattr(backend, "date", FixedDate)
+        content = backend.build_letter_user_content(self._request(statement_date="November 2, 2026"), self._verified())
+        assert "Letter date: December 20, 2026" in content
+        assert "never date the letter with it" in backend.LETTER_SYSTEM_PROMPT
+
+    def test_letter_amounts_have_thousands_separators(self):
+        verified = self._verified(charged=1450.0, medicare_rate=110.18, overcharge_amount=1339.82, overcharge_multiple=13.16)
+        content = backend.build_letter_user_content(self._request(), verified)
+        assert "billed $1,450.00" in content and "difference $1,339.82" in content
 
     def test_letter_prompt_bans_em_dashes(self):
         assert "em dash" in backend.LETTER_SYSTEM_PROMPT.lower()

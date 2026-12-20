@@ -51,12 +51,14 @@ export default function Privacy() {
               procedures you had, which is why this page exists.
             </li>
             <li>
-              <strong className="font-semibold text-ink">What you type</strong> — an optional patient name and
-              provider name for the letter. You can leave both blank and the letter uses placeholders.
+              <strong className="font-semibold text-ink">What you type</strong> — optional details for the letter:
+              your name, the provider, the account number and the statement date. You can leave any of them blank and
+              the letter uses placeholders.
             </li>
             <li>
               <strong className="font-semibold text-ink">Your IP address</strong> — seen in transit by the host, and
-              used only to enforce rate limits, as described below.
+              used only to enforce rate limits. It is never stored as-is: only a one-way scrambled form
+              is kept, briefly, as described below.
             </li>
           </ul>
         </Section>
@@ -92,7 +94,18 @@ export default function Privacy() {
             none of them receives it for their own purposes, and no data is sold or shared with advertisers,
             insurers, providers, or data brokers.
           </p>
-          <div className="overflow-x-auto rounded-[var(--radius-card)] border border-line">
+          {/* Phones: one block per provider, so "What it receives" isn't cut off. */}
+          <ul aria-label="Who processes your data" className="space-y-3 sm:hidden">
+            {PROCESSORS.map((p) => (
+              <li key={p.name} className="rounded-[var(--radius-card)] border border-line p-4 text-sm">
+                <p className="font-semibold text-ink">{p.name}</p>
+                <p className="mt-1 text-ink-soft">{p.role}</p>
+                <p className="mt-2 text-xs font-medium uppercase tracking-wide text-muted">What it receives</p>
+                <p className="mt-0.5 text-ink-soft">{p.data}</p>
+              </li>
+            ))}
+          </ul>
+          <div className="hidden overflow-x-auto rounded-[var(--radius-card)] border border-line sm:block">
             <table className="w-full min-w-[34rem] border-collapse text-left text-sm">
               <caption className="sr-only">
                 Third parties that process data for MedBill Analyzer, what each does, and what it receives.
