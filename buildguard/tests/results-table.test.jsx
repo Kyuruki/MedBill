@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import ResultsTable from "../src/components/analyzer/ResultsTable.jsx";
+import { codeKind } from "../src/content.js";
 
 // The status bands are the product's whole verdict: < 2x Near, 2-5x Above, >= 5x Far
 // above, and Unverified when the code is not in a CMS table (CLAUDE.md, "Framing").
@@ -56,7 +57,7 @@ describe("ResultsTable status bands", () => {
     const html = renderToStaticMarkup(
       <ResultsTable lineItems={rows} summary={{ totalCharged: 0, maxMultiple: 0, verifiedCount: 0, total: 0 }} />,
     );
-    const codes = [...html.matchAll(/<th scope="row"[^>]*>(\d{5})<\/th>/g)].map((m) => m[1]);
+    const codes = [...html.matchAll(/<th scope="row"[^>]*>(\d{5})/g)].map((m) => m[1]);
     expect(codes).toEqual(["11111", "99999", "22222", "33333"]);
   });
 
@@ -145,5 +146,29 @@ describe("ResultsTable status bands", () => {
       <ResultsTable lineItems={[item("70450", 13.16)]} summary={{ totalCharged: 0, maxMultiple: 13.16, maxCode: "70450", verifiedCount: 1, total: 1 }} />,
     );
     expect(html).toContain("code 70450");
+  });
+});
+
+describe("codeKind", () => {
+  it("labels codes by range, edges included", () => {
+    expect(codeKind("99213")).toBe("Office visit");
+    expect(codeKind("99285")).toBe("Emergency room visit");
+    expect(codeKind("80053")).toBe("Lab test");
+    expect(codeKind("70450")).toBe("Imaging or radiology");
+    expect(codeKind("36415")).toBe("Surgery or procedure");
+    expect(codeKind("99152")).toBe("Medicine service (shots, tests, therapy)");
+    expect(codeKind("10004")).toBe("Surgery or procedure");
+    expect(codeKind("J1100")).toBe("Drug or injection");
+  });
+  it("shows the label under the code in both layouts", () => {
+    const html = renderToStaticMarkup(
+      <ResultsTable lineItems={[item("80053", 3)]} summary={{ totalCharged: 0, maxMultiple: 3, verifiedCount: 1, total: 1 }} />,
+    );
+    expect(html.match(/Lab test/g)).toHaveLength(2);
+  });
+  it("returns nothing it can't place", () => {
+    expect(codeKind("12")).toBe("");
+    expect(codeKind("Z9999")).toBe("");
+    expect(codeKind("")).toBe("");
   });
 });
