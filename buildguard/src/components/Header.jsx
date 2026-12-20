@@ -37,7 +37,7 @@ export default function Header() {
       <Container className="flex h-16 items-center justify-between gap-4">
         <Link to="/" className="flex items-center gap-2 rounded-md text-ink" aria-label="MedBill Analyzer home">
           <BrandMark className="h-7 w-7 text-brand-600" />
-          <span className="text-lg font-semibold tracking-tight">MedBill Analyzer</span>
+          <span className="font-display text-lg font-extrabold tracking-tight">MedBill Analyzer</span>
         </Link>
 
         <nav aria-label="Primary" className="hidden items-center gap-7 md:flex">

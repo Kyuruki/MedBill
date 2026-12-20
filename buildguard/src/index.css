@@ -1,40 +1,44 @@
 @import "tailwindcss";
 
 /* ------------------------------------------------------------------ *
- * MedBill Analyzer theme ("auditor's ledger"): ink-navy on paper-white, one
- * confident medical blue for actions, red reserved for overcharges,
- * green for within-range. Data (codes, money) renders in IBM Plex Mono.
+ * MedBill Analyzer v2 theme ("the highlighter"): scrub-teal ink on cool
+ * paper. Highlighter yellow marks the one number that matters, and only
+ * that. Red stays reserved for overcharges, green for within range.
+ * Headlines in Bricolage Grotesque; body and data stay IBM Plex.
  * ------------------------------------------------------------------ */
 @theme {
   --font-sans: "IBM Plex Sans", ui-sans-serif, system-ui, -apple-system, sans-serif;
   --font-mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", monospace;
+  --font-display: "Bricolage Grotesque", "IBM Plex Sans", ui-sans-serif, system-ui, sans-serif;
 
-  /* Ink & paper */
-  --color-ink: #0a2540; /* primary text, ~15:1 on white */
-  --color-ink-soft: #33506d; /* secondary text, ~7.4:1 */
-  --color-muted: #5a7089; /* tertiary / captions, ~4.6:1 on white */
-  --color-paper: #ffffff;
-  --color-paper-2: #f4f8fc; /* section tint */
-  --color-line: #d8e2ee; /* hairline borders */
+  /* Ink & paper (all text pairs checked >= 4.5:1) */
+  --color-ink: #0e2826; /* 15.1:1 on paper */
+  --color-ink-soft: #2f4d4a; /* 8.9:1 */
+  --color-muted: #55706b; /* 5.2:1 on paper, 4.8:1 on paper-2 */
+  --color-paper: #fbfcfa;
+  --color-paper-2: #eef3f1;
+  --color-line: #d3deda;
 
-  /* Brand blue */
-  --color-brand-50: #eef4fd;
-  --color-brand-100: #d6e6fb;
-  --color-brand-200: #b3d0f6;
-  --color-brand-500: #1f6fe0;
-  --color-brand-600: #1257bf; /* primary action bg (white text ~5.6:1) */
-  --color-brand-700: #0e4694; /* link text / hover (~7.3:1) */
-  --color-brand-900: #0a2540;
+  /* Brand teal */
+  --color-brand-50: #e8f3f1;
+  --color-brand-100: #cfe6e2;
+  --color-brand-200: #a6d0c9;
+  --color-brand-500: #1f8a7e;
+  --color-brand-600: #0e6b62; /* white text 6.4:1 */
+  --color-brand-700: #0a544d; /* link text 8.5:1 */
+  --color-brand-900: #0e2826;
 
-  /* Functional colors, used only where they carry meaning */
-  --color-flag: #b42318; /* overcharge (~5.9:1) */
+  /* The highlighter: background only, under ink text (12.3:1). */
+  --color-hi: #f7e85a;
+
+  --color-flag: #b42318;
   --color-flag-bg: #fdecea;
-  --color-ok: #067144; /* within range / verified (~4.8:1) */
+  --color-ok: #067144;
   --color-ok-bg: #e7f5ee;
-  --color-warn: #8a5300; /* unverified (~5.2:1) */
+  --color-warn: #8a5300;
   --color-warn-bg: #fbf1de;
 
-  --radius-card: 12px;
+  --radius-card: 14px;
 }
 
 @layer base {
@@ -49,6 +53,12 @@
     font-family: var(--font-sans);
     -webkit-font-smoothing: antialiased;
     text-rendering: optimizeLegibility;
+  }
+
+  h1, h2 {
+    font-family: var(--font-display);
+    font-optical-sizing: auto;
+    letter-spacing: -0.02em;
   }
 
   /* Tabular, lining figures for all ledger data. */
@@ -84,4 +94,28 @@
 input[type="file"]:focus-visible + label {
   outline: 3px solid var(--color-brand-600);
   outline-offset: 2px;
+}
+
+/* Signature: a highlighter stroke that sweeps in behind the marked text once.
+   A background (not a pseudo-element) so it wraps line by line on phones. */
+.hi-mark {
+  background: linear-gradient(100deg, transparent 0.2em, var(--color-hi) 0.35em, var(--color-hi) calc(100% - 0.3em), transparent calc(100% - 0.1em))
+    no-repeat 0 88% / 0% 72%;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+  border-radius: 0.3em 0.6em 0.25em 0.7em;
+  padding: 0 0.18em;
+  margin: 0 -0.12em;
+  animation: hi-sweep 0.75s 0.35s cubic-bezier(0.6, 0, 0.2, 1) forwards;
+}
+@keyframes hi-sweep {
+  to {
+    background-size: 100% 72%;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hi-mark {
+    animation: none;
+    background-size: 100% 72%;
+  }
 }
