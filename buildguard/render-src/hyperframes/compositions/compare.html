@@ -1,0 +1,48 @@
+<template>
+<style>
+@font-face{font-family:"Bricolage Grotesque";font-weight:800;src:url("assets/fonts/bricolage-grotesque-latin-800-normal.woff2")}
+@font-face{font-family:"IBM Plex Sans";font-weight:400;src:url("assets/fonts/ibm-plex-sans-latin-400-normal.woff2")}
+@font-face{font-family:"IBM Plex Sans";font-weight:600;src:url("assets/fonts/ibm-plex-sans-latin-600-normal.woff2")}
+#root{position:absolute;inset:0;font-family:"IBM Plex Sans";color:#0e2826}
+#cmp-title{position:absolute;left:180px;top:110px;font:800 72px/1 "Bricolage Grotesque";letter-spacing:-2px;color:#fbfcfa}
+#cmp-card{position:absolute;left:180px;top:250px;width:1560px;background:#fbfcfa;border-radius:22px;padding:24px 48px;box-shadow:0 40px 90px rgba(0,0,0,.4)}
+.cmp-row{display:grid;grid-template-columns:1.6fr 1fr 1fr 1fr 1.6fr;align-items:center;font:500 40px "IBM Plex Mono";padding:34px 18px;border-bottom:2px solid #d3deda;position:relative}
+.cmp-row:last-child{border:none}
+.cmp-head{font:600 28px "IBM Plex Sans";letter-spacing:3px;color:#55706b;text-transform:uppercase;padding:18px}
+.cmp-kind{display:block;font:400 28px "IBM Plex Sans";color:#55706b;margin-top:4px}
+.r{text-align:right}
+#cmp-hi{position:absolute;left:0;top:14px;bottom:14px;width:100%;background:#f7e85a;border-radius:10px 22px 12px 26px;transform-origin:left center;z-index:0}
+.cmp-row > *{position:relative;z-index:1}
+.cmp-badge{justify-self:end;font:600 28px "IBM Plex Sans";padding:10px 22px;border-radius:999px}
+.b-above{background:#fbf1de;color:#8a5300}
+.b-far{background:#b42318;color:#fff}
+#cmp-m2{color:#b42318;font-weight:600}
+#cmp-r2 .cmp-kind{color:#2f4d4a}
+</style>
+<div id="root" data-composition-id="compare" data-width="1920" data-height="1080">
+  <div id="cmp-title">…against the CMS Medicare rate.</div>
+  <div id="cmp-card">
+    <div class="cmp-row cmp-head"><span>Code</span><span class="r">Charged</span><span class="r">Medicare</span><span class="r">Multiple</span><span class="r">Status</span></div>
+    <div class="cmp-row" id="cmp-r1"><span>99213<span class="cmp-kind">Office visit</span></span><span class="r">$250.00</span><span class="r">$97.78</span><span class="r" id="cmp-m1">0.00×</span><span class="cmp-badge b-above" id="cmp-b1">Above reference</span></div>
+    <div class="cmp-row" id="cmp-r2"><div id="cmp-hi"></div><span>80053<span class="cmp-kind">Lab test</span></span><span class="r">$210.00</span><span class="r">$10.56</span><span class="r" id="cmp-m2">0.00×</span><span class="cmp-badge b-far" id="cmp-b2">Far above reference</span></div>
+    <div class="cmp-row" id="cmp-r3"><span>36415<span class="cmp-kind">Blood draw</span></span><span class="r">$22.00</span><span class="r">$9.34</span><span class="r" id="cmp-m3">0.00×</span><span class="cmp-badge b-above" id="cmp-b3">Above reference</span></div>
+  </div>
+</div>
+<script>
+const tl = gsap.timeline({ paused: true });
+tl.fromTo("#root", { opacity: 0 }, { opacity: 1, duration: 0.3 }, 0);
+tl.fromTo("#cmp-title", { opacity: 0, y: 20 }, { opacity: 1, y: 0, duration: 0.5, ease: "power3.out" }, 0.1);
+tl.fromTo("#cmp-card", { opacity: 0, y: 60 }, { opacity: 1, y: 0, duration: 0.6, ease: "power3.out" }, 0.2);
+const counts = [["#cmp-m1", 2.56], ["#cmp-m2", 19.89], ["#cmp-m3", 2.36]];
+counts.forEach(([id, to], i) => {
+  const o = { v: 0 };
+  tl.fromTo(o, { v: 0 }, { v: to, duration: 0.9, ease: "power2.out", onUpdate: () => { document.querySelector(id).textContent = o.v.toFixed(2) + "×"; } }, 0.7 + i * 0.25);
+});
+["#cmp-b1", "#cmp-b2", "#cmp-b3"].forEach((id, i) =>
+  tl.fromTo(id, { opacity: 0, scale: 0.6 }, { opacity: 1, scale: 1, duration: 0.35, ease: "back.out(2.5)" }, 1.7 + i * 0.15));
+tl.fromTo("#cmp-hi", { scaleX: 0 }, { scaleX: 1, duration: 0.7, ease: "power2.inOut" }, 2.3);
+tl.fromTo("#cmp-r2", { scale: 1 }, { scale: 1.03, duration: 0.3, yoyo: true, repeat: 1, ease: "power1.inOut" }, 3.0);
+tl.to("#root", { opacity: 0, duration: 0.35, ease: "power2.in" }, 4.1);
+window.__timelines["compare"] = tl;
+</script>
+</template>

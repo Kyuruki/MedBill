@@ -1,33 +1,60 @@
+import { useEffect, useRef } from "react";
 import { Link } from "react-router-dom";
 import { Container, Eyebrow, Button } from "../components/ui.jsx";
-import LedgerDemo from "../components/LedgerDemo.jsx";
 import { STEPS } from "../content.js";
+
+// Autoplay only for people who haven't asked for less motion; everyone else gets controls.
+function CheckFilm() {
+  const ref = useRef(null);
+  useEffect(() => {
+    const v = ref.current;
+    if (v && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) v.play().catch(() => {});
+  }, []);
+  return (
+    <video
+      ref={ref}
+      className="aspect-video w-full rounded-[var(--radius-card)] bg-ink shadow-2xl shadow-black/40"
+      poster="/renders/check-poster.webp"
+      muted
+      loop
+      playsInline
+      controls
+      preload="metadata"
+      aria-describedby="film-caption"
+    >
+      <source src="/renders/check.mp4" type="video/mp4" />
+    </video>
+  );
+}
 
 export default function Home() {
   return (
     <>
-      {/* Hero: billed vs. Medicare reference, reconciled. */}
-      <section aria-labelledby="hero-heading" className="border-b border-line">
-        <Container className="grid items-center gap-12 py-16 sm:py-20 lg:grid-cols-[1.05fr_0.95fr] lg:gap-16">
-          <div>
-            <Eyebrow>Medical bill review</Eyebrow>
-            <h1 id="hero-heading" className="mt-4 text-4xl font-semibold leading-[1.08] tracking-tight text-ink sm:text-5xl">
-              See how your medical bill{" "}
-              <span className="text-brand-700">compares to Medicare.</span>
+      {/* Hero: the thesis is the highlighter. A bill, one line marked, the app beside it. */}
+      <section aria-labelledby="hero-heading" className="overflow-hidden border-b border-line bg-paper-2">
+        <Container className="grid items-center gap-6 pt-14 sm:pt-20 lg:grid-cols-[1fr_1fr] lg:gap-2 lg:py-20">
+          <div className="relative z-10">
+            <Eyebrow>Itemized bill check</Eyebrow>
+            <h1
+              id="hero-heading"
+              className="mt-5 text-[2.5rem] font-extrabold leading-[1.02] text-ink sm:text-6xl lg:text-[4.1rem]"
+            >
+              Find the charges that run{" "}
+              <span className="hi-mark">far above Medicare.</span>
             </h1>
-            <p className="mt-5 max-w-xl text-lg leading-relaxed text-ink-soft">
-              Upload a bill and MedBill Analyzer checks every billing code against official CMS Medicare reference rates,
-              showing what each charge works out to as a multiple of the benchmark. If any are 2× or more, it drafts a
-              letter requesting a review. Free, with no account.
+            <p className="mt-6 max-w-lg text-lg leading-relaxed text-ink-soft">
+              Upload an itemized bill. MedBill Analyzer checks every billing code against official CMS Medicare rates and
+              shows each charge as a multiple of that benchmark. Anything at 2× or more, it can turn into a letter asking
+              for a review.
             </p>
-            <div className="mt-8 flex flex-wrap items-center gap-4">
+            <div className="mt-8 flex flex-wrap items-center gap-3">
               <Button to="/analyze" size="lg">Analyze a bill</Button>
               <Button to="/how-it-works" variant="secondary" size="lg">How it works</Button>
             </div>
             {/* MHMDA (RCW 19.373.020) requires the consumer health data privacy
                 policy to be prominently linked from the homepage, not only the footer. */}
-            <p className="mt-6 font-mono text-xs text-muted">
-              No account · your bill is never stored · read in memory, then discarded
+            <p className="mt-7 font-mono text-xs text-muted">
+              Free · no account · your bill is read in memory, then discarded
             </p>
             <p className="mt-2 text-xs text-ink-soft">
               <Link to="/privacy" className="rounded-md font-medium text-brand-700 underline underline-offset-2">
@@ -36,25 +63,53 @@ export default function Home() {
             </p>
           </div>
 
-          <div className="lg:pl-4">
-            <LedgerDemo />
+          <div className="-mx-5 sm:mx-0 lg:-mr-40 lg:w-[122%]">
+            <img
+              src="/renders/desk-1600.webp"
+              srcSet="/renders/desk-900.webp 900w, /renders/desk-1600.webp 1600w"
+              sizes="(min-width: 1024px) 640px, 100vw"
+              width="1600"
+              height="1111"
+              alt="A printed itemized bill with one line marked in yellow highlighter, next to a phone showing MedBill Analyzer's results: $482 charged, highest line 19.89 times the Medicare rate."
+              className="h-auto w-full"
+              fetchPriority="high"
+            />
           </div>
         </Container>
       </section>
 
-      {/* Process: the four steps, in order. */}
+      {/* The film: one check, start to letter. */}
+      <section aria-labelledby="film-heading" className="bg-ink text-paper">
+        <Container className="py-16 sm:py-24">
+          <div className="grid gap-10 lg:grid-cols-[0.8fr_1.6fr] lg:items-center">
+            <div>
+              <p className="font-mono text-xs font-medium uppercase tracking-[0.18em] text-brand-200">See a check</p>
+              <h2 id="film-heading" className="mt-4 text-3xl font-bold leading-tight sm:text-4xl">
+                From a crumpled bill to a letter in one sitting
+              </h2>
+              <p id="film-caption" className="mt-4 leading-relaxed text-brand-100">
+                Codes are read, matched to CMS rates and lined up against what you were charged. The line that stands out
+                gets marked, and you decide whether to ask about it.
+              </p>
+              <Button to="/analyze" size="lg" className="mt-8 bg-hi! text-ink! hover:bg-paper!">Try it on your bill</Button>
+            </div>
+            <CheckFilm />
+          </div>
+        </Container>
+      </section>
+
+      {/* Process: a real sequence, so the numbers carry meaning. */}
       <section aria-labelledby="process-heading">
-        <Container className="py-16 sm:py-20">
+        <Container className="py-16 sm:py-24">
           <Eyebrow>How it works</Eyebrow>
-          <h2 id="process-heading" className="mt-3 max-w-2xl text-3xl font-semibold tracking-tight text-ink">
+          <h2 id="process-heading" className="mt-3 max-w-2xl text-3xl font-bold text-ink sm:text-4xl">
             Four steps, no guesswork
           </h2>
-          <ol className="mt-10 grid gap-x-8 gap-y-10 sm:grid-cols-2 lg:grid-cols-4">
+          <ol className="mt-12 grid gap-px overflow-hidden rounded-[var(--radius-card)] border border-line bg-line sm:grid-cols-2 lg:grid-cols-4">
             {STEPS.map((step) => (
-              <li key={step.n}>
-                <span className="font-mono text-sm font-semibold text-brand-600" aria-hidden="true">{step.n}</span>
-                <div className="mt-3 h-px w-8 bg-brand-200" aria-hidden="true" />
-                <h3 className="mt-4 text-base font-semibold text-ink">{step.title}</h3>
+              <li key={step.n} className="bg-paper p-6">
+                <span className="font-display text-4xl font-extrabold text-brand-600" aria-hidden="true">{step.n}</span>
+                <h3 className="mt-5 text-base font-semibold text-ink">{step.title}</h3>
                 <p className="mt-2 text-sm leading-relaxed text-ink-soft">{step.body}</p>
               </li>
             ))}
@@ -67,7 +122,7 @@ export default function Home() {
         <Container className="grid gap-10 py-16 sm:py-20 lg:grid-cols-2 lg:gap-16">
           <div>
             <Eyebrow>Why Medicare rates</Eyebrow>
-            <h2 id="why-heading" className="mt-3 text-3xl font-semibold tracking-tight text-ink">
+            <h2 id="why-heading" className="mt-3 text-3xl font-bold text-ink sm:text-4xl">
               A public benchmark for a private number
             </h2>
           </div>
@@ -91,11 +146,11 @@ export default function Home() {
       {/* Closing CTA */}
       <section aria-labelledby="cta-heading">
         <Container className="py-16 text-center sm:py-24">
-          <h2 id="cta-heading" className="mx-auto max-w-2xl text-3xl font-semibold tracking-tight text-ink sm:text-4xl">
-            Got a bill that looks too high?
+          <h2 id="cta-heading" className="mx-auto max-w-2xl text-4xl font-extrabold text-ink sm:text-5xl">
+            Got a bill that looks <span className="hi-mark">too high?</span>
           </h2>
-          <p className="mx-auto mt-4 max-w-xl text-lg text-ink-soft">
-            Check it in under a minute. It's free, anonymous, and nothing you upload is stored.
+          <p className="mx-auto mt-5 max-w-xl text-lg text-ink-soft">
+            Check it in a few minutes. It's free, anonymous, and nothing you upload is stored.
           </p>
           <div className="mt-8">
             <Button to="/analyze" size="lg">Analyze a bill</Button>

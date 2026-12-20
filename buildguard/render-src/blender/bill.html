@@ -1,0 +1,28 @@
+<!doctype html><html><head><style>
+@font-face{font-family:Mono;src:url("file:///home/karol/PersonalProjects/BillGuard/buildguard/public/fonts/ibm-plex-mono-latin-400-normal.woff2")}
+@font-face{font-family:MonoB;src:url("file:///home/karol/PersonalProjects/BillGuard/buildguard/public/fonts/ibm-plex-mono-latin-600-normal.woff2")}
+@font-face{font-family:Sans;src:url("file:///home/karol/PersonalProjects/BillGuard/buildguard/public/fonts/ibm-plex-sans-latin-600-normal.woff2")}
+body{margin:0;width:1200px;height:1600px;background:#fbfbf7;font-family:Mono;color:#222;position:relative;overflow:hidden}
+.p{padding:80px 90px}
+h1{font-family:Sans;font-size:44px;margin:0;color:#24413d;letter-spacing:-.5px}
+.sub{font-size:20px;color:#555;margin-top:8px;line-height:1.5}
+.box{display:flex;justify-content:space-between;margin-top:50px;border-top:3px solid #24413d;border-bottom:1px solid #999;padding:20px 0;font-size:20px;line-height:1.7}
+.t{font-family:Sans;font-size:26px;margin:46px 0 14px;letter-spacing:2px;color:#24413d}
+table{width:100%;border-collapse:collapse;font-size:22px}
+th{font-family:MonoB;text-align:left;border-bottom:2px solid #24413d;padding:12px 6px;font-size:18px;letter-spacing:1px}
+td{padding:20px 6px;border-bottom:1px solid #ccc}
+.r{text-align:right}
+.hlbar{position:absolute;left:82px;top:592px;width:1040px;height:60px;background:rgba(247,232,90,.9);transform:rotate(-.6deg);border-radius:6px 14px 8px 18px}table{position:relative}
+.tot{font-family:MonoB;font-size:28px}
+.foot{position:absolute;bottom:80px;left:90px;right:90px;font-size:17px;color:#777;border-top:1px dashed #aaa;padding-top:20px;line-height:1.6}
+</style></head><body><div class="hlbar"></div><div class="p">
+<h1>Example Medical Group</h1>
+<div class="sub">Itemized statement of services<br>Patient copy · not a real provider</div>
+<div class="box"><div>Account no. 00-000000<br>Statement date 11/04/2026</div><div class="r">Patient: J. Sample<br>Page 1 of 1</div></div>
+<div class="t">ITEMIZED CHARGES</div>
+<table><tr><th>DATE</th><th>CODE</th><th>DESCRIPTION</th><th class="r">QTY</th><th class="r">AMOUNT</th></tr>
+<tr><td>10/21</td><td>99213</td><td>OFFICE VISIT EST</td><td class="r">1</td><td class="r">$250.00</td></tr>
+<tr class="hl"><td>10/21</td><td>80053</td><td>LAB PANEL</td><td class="r">1</td><td class="r">$210.00</td></tr>
+<tr><td>10/21</td><td>36415</td><td>VENIPUNCTURE</td><td class="r">1</td><td class="r">$22.00</td></tr>
+<tr><td colspan="4" class="tot" style="border:none;padding-top:40px">AMOUNT DUE</td><td class="r tot" style="border:none;padding-top:40px">$482.00</td></tr></table>
+</div><div class="foot">Questions about this bill? Request an itemized review in writing.<br>This statement is for illustration only.</div></body></html>

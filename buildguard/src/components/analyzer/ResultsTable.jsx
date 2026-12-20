@@ -146,12 +146,12 @@ const perUnitNote = (li) =>
 
 const multipleText = (li) => (li.overcharge_multiple != null ? `${li.overcharge_multiple.toFixed(2)}×` : null);
 
-function Stat({ label, value, note, tone = "ink" }) {
+function Stat({ label, value, note, tone = "ink", mark = false }) {
   const tones = { ink: "text-ink", flag: "text-flag" };
   return (
     <div>
       <dt className="text-xs font-medium uppercase tracking-wide text-muted">{label}</dt>
-      <dd className={`tnums mt-1 font-mono text-2xl font-semibold ${tones[tone]}`}>{value}</dd>
+      <dd className={`tnums mt-1 font-mono text-2xl font-semibold ${tones[tone]}`}>{mark ? <span className="hi-mark">{value}</span> : value}</dd>
       {note && <dd className="font-sans text-xs text-muted">{note}</dd>}
     </div>
   );
@@ -206,6 +206,7 @@ export default function ResultsTable({ lineItems, summary, onRetry, onManual, on
           value={summary.maxMultiple ? `${summary.maxMultiple.toFixed(2)}×` : "-"}
           note={summary.maxCode ? `code ${summary.maxCode}` : undefined}
           tone={summary.maxMultiple >= 5 ? "flag" : "ink"}
+          mark={summary.maxMultiple >= 2}
         />
         <Stat label="Codes we could check" value={`${summary.verifiedCount} / ${summary.total}`} />
       </dl>

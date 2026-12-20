@@ -1,0 +1,18 @@
+<!doctype html>
+<html>
+<head><script src="https://cdn.jsdelivr.net/npm/gsap@3.14.2/dist/gsap.min.js"></script><style>
+@font-face{font-family:"Bricolage Grotesque";font-weight:800;src:url("assets/fonts/bricolage-grotesque-latin-800-normal.woff2")}
+@font-face{font-family:"IBM Plex Sans";font-weight:400;src:url("assets/fonts/ibm-plex-sans-latin-400-normal.woff2")}
+@font-face{font-family:"IBM Plex Sans";font-weight:600;src:url("assets/fonts/ibm-plex-sans-latin-600-normal.woff2")}
+html,body{margin:0;background:#0e2826}
+#bg{position:absolute;inset:0;background:radial-gradient(120% 90% at 30% 20%,#14403b 0%,#0e2826 60%)}
+</style></head>
+<body>
+<div id="root" data-composition-id="main" data-start="0" data-duration="15.6" data-width="1920" data-height="1080">
+  <div id="bg"></div>
+  <div id="read" data-composition-id="read" data-composition-src="compositions/read.html" data-start="0" data-duration="4" data-track-index="1" data-track-kind="graphics" data-width="1920" data-height="1080"></div>
+  <div id="compare" data-composition-id="compare" data-composition-src="compositions/compare.html" data-start="4" data-duration="4.5" data-track-index="1" data-track-kind="graphics" data-width="1920" data-height="1080"></div>
+  <div id="letter" data-composition-id="letter" data-composition-src="compositions/letter.html" data-start="8.5" data-duration="7.1" data-track-index="1" data-track-kind="graphics" data-width="1920" data-height="1080"></div>
+</div>
+<script>window.__timelines["main"] = gsap.timeline({ paused: true });</script>
+</body></html>
