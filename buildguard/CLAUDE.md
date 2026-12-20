@@ -44,10 +44,10 @@ buildguard/
   src/
     main.jsx            React root + BrowserRouter + self-hosted font imports
     App.jsx             Layout (Header/Footer/skip link) + Routes; route-change focus/title/announce
-    index.css           Tailwind v4 @theme tokens (clinical blue palette), base, focus, reduced-motion
+    index.css           Tailwind v4 @theme tokens (v2 "highlighter": teal ink, highlighter yellow), .hi-mark, base, focus, reduced-motion
     content.js          Copy/data source of truth (nav, FAQ, steps, disclaimer, route titles)
     components/         ui.jsx (Container/Button/Eyebrow/Callout), Header, Footer, BrandMark,
-                        LedgerDemo (hero signature), analyzer/{UploadPanel,ResultsTable,LetterPanel}
+                        analyzer/{UploadPanel,ResultsTable,LetterPanel}
     pages/              Home, HowItWorks, Faq, Privacy, About, Analyzer, NotFound (lazy-loaded)
     assets/             hero.png
   api/                  Vercel Serverless Functions (the "proxy")
@@ -414,6 +414,18 @@ Loaders — **already ran; do not re-run** (they `TRUNCATE`). Kept for provenanc
 - **Regenerating icons/OG:** they were rendered from inline SVG/HTML via headless
   Chromium (see session scratchpad `pwtest/assets.mjs` + `og.mjs`) — re-render if the
   mark or tagline changes. The canonical domain is `https://medbill.kyuruki.cc`.
+
+## Renders (v2 redesign)
+
+`public/renders/` holds the home page media; their sources are in `render-src/`:
+- `desk-*.webp`: Blender 5.3 Cycles still (transparent bg + shadow catcher). Rebuild:
+  render `render-src/blender/bill.html` to a 2400x3200 PNG and a 390x844@2x phone screenshot
+  of the sample results, then `blender.exe -b --factory-startup -P scene.py -- bill.png
+  phone.png out.png 2000 160` (Windows paths), crop and save as WebP.
+- `check.mp4` + `check-poster.webp`: HyperFrames film (`render-src/hyperframes/`, 15.6 s,
+  1080p, silent loop). Needs Node >= 22.19 and `PRODUCER_HEADLESS_SHELL_PATH` pointing at a
+  local chrome-headless-shell when `unzip` is missing. Copy `assets/` (bill.png without the
+  highlight bar, fonts) in before rendering. QC with `~/videos/qc.py`.
 
 ## Working docs
 

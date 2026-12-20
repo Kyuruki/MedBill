@@ -1,0 +1,40 @@
+<template>
+<style>
+@font-face{font-family:"Bricolage Grotesque";font-weight:800;src:url("assets/fonts/bricolage-grotesque-latin-800-normal.woff2")}
+@font-face{font-family:"IBM Plex Sans";font-weight:400;src:url("assets/fonts/ibm-plex-sans-latin-400-normal.woff2")}
+@font-face{font-family:"IBM Plex Sans";font-weight:600;src:url("assets/fonts/ibm-plex-sans-latin-600-normal.woff2")}
+#root{position:absolute;inset:0;font-family:"IBM Plex Sans"}
+#let-card{position:absolute;left:180px;top:250px;width:960px;background:#fbfcfa;border-radius:10px;padding:70px 80px;box-sizing:border-box;box-shadow:0 40px 90px rgba(0,0,0,.4);color:#0e2826;font:400 34px/1.6 "IBM Plex Sans"}
+#let-card p{margin:0 0 26px}
+.let-h{font-weight:600}
+mark{background:#f7e85a;color:inherit;padding:0 6px;border-radius:6px}
+#let-side{position:absolute;left:1240px;top:330px;width:560px;color:#fbfcfa}
+#let-side h2{font:800 80px/1.02 "Bricolage Grotesque";letter-spacing:-2px;margin:0}
+#let-side p{font:400 32px/1.5 "IBM Plex Sans";color:#cfe6e2;margin:28px 0 0}
+#let-end{position:absolute;inset:0;background:#0e2826;display:flex;flex-direction:column;align-items:center;justify-content:center;color:#fbfcfa}
+#let-end .w{font:800 110px "Bricolage Grotesque";letter-spacing:-3px}
+#let-end .s{font:500 34px "IBM Plex Mono";color:#a6d0c9;margin-top:18px}
+</style>
+<div id="root" data-composition-id="letter" data-width="1920" data-height="1080">
+  <div id="let-card">
+    <p id="let-l1" class="let-h">Re: Request for an itemized review</p>
+    <p id="let-l2">I'm writing about my statement dated November 4, 2026.</p>
+    <p id="let-l3">Code 80053 was billed at <mark>$210.00, about 19.9× the CMS Medicare reference rate</mark> of $10.56.</p>
+    <p id="let-l4">Please send an itemized explanation of this charge within 30 days.</p>
+  </div>
+  <div id="let-side"><h2>Then a letter, if you want one.</h2><p>Only lines at 2× or more. You edit it before it goes anywhere.</p></div>
+  <div id="let-end"><div class="w">MedBill Analyzer</div><div class="s">free · no account · nothing stored</div></div>
+</div>
+<script>
+const tl = gsap.timeline({ paused: true });
+tl.fromTo("#let-card", { opacity: 0, y: 60, rotation: 1.5 }, { opacity: 1, y: 0, rotation: 0, duration: 0.6, ease: "power3.out" }, 0);
+["#let-l1", "#let-l2", "#let-l3", "#let-l4"].forEach((id, i) =>
+  tl.fromTo(id, { opacity: 0, x: -14 }, { opacity: 1, x: 0, duration: 0.3, ease: "power2.out" }, 0.35 + i * 0.28));
+tl.fromTo("#let-side", { opacity: 0, x: 40 }, { opacity: 1, x: 0, duration: 0.5, ease: "power3.out" }, 0.4);
+tl.fromTo("#let-end", { opacity: 0 }, { opacity: 1, duration: 0.4, ease: "power2.out" }, 4.7);
+tl.to("#let-card, #let-side", { opacity: 0, duration: 0.3 }, 4.7);
+tl.fromTo("#let-end .w", { y: 20 }, { y: 0, duration: 0.5, ease: "power3.out" }, 4.7);
+tl.to("#let-end .w, #let-end .s", { opacity: 0, duration: 0.3 }, 6.75);
+window.__timelines["letter"] = tl;
+</script>
+</template>

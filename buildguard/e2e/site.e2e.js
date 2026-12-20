@@ -61,3 +61,15 @@ test("on a phone the menu reaches Privacy, and its processor list isn't cut off"
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
   expect(overflow).toBe(false);
 });
+
+test("home renders and film load, and the film respects reduced motion", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/");
+  const hero = page.getByRole("img", { name: /printed itemized bill/ });
+  await expect(hero).toBeVisible();
+  expect(await hero.evaluate((img) => img.complete && img.naturalWidth > 0)).toBe(true);
+
+  const film = page.locator("video");
+  await film.evaluate((v) => v.readyState >= 1 || new Promise((r) => v.addEventListener("loadedmetadata", r, { once: true })));
+  expect(await film.evaluate((v) => [Math.round(v.duration), v.muted, v.paused])).toEqual([16, true, true]);
+});
