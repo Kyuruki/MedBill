@@ -155,6 +155,10 @@ export const FAQ = [
     a: "No. Your upload is processed in memory to read the text, then discarded. MedBill Analyzer does not save your bill image, the extracted text, or any personal or health information to disk or a database. There are no accounts.",
   },
   {
+    q: "What does the label under each code mean?",
+    a: "It's the general kind of service that code belongs to, such as Lab test or Imaging, based on its number range. It isn't the exact service: for that, check the description printed next to the code on your bill, or ask the provider's billing office.",
+  },
+  {
     q: "Why are some codes marked 'Unverified'?",
     a: "Not every code appears in the CMS fee schedules MedBill Analyzer checks (for example, some facility fees or bundled items). When a code isn't in the data, MedBill Analyzer marks it Unverified rather than guessing. It never asserts an overcharge it can't confirm.",
   },
@@ -175,3 +179,27 @@ export const FAQ = [
     a: "No. MedBill Analyzer is an independent, informational tool. It is not affiliated with, endorsed by, or connected to CMS, Medicare, or any insurance company.",
   },
 ];
+
+// Broad plain-English kind of service for a billing code, by code range, in our own
+// words. ponytail: ranges only; official per-code CPT descriptors are AMA-licensed.
+const CODE_KINDS = [
+  [99281, 99285, "Emergency room visit"],
+  [99202, 99215, "Office visit"],
+  [99221, 99239, "Hospital care visit"],
+  [99202, 99499, "Visit or care management"],
+  [100, 1999, "Anesthesia"],
+  [10004, 69990, "Surgery or procedure"],
+  [70010, 79999, "Imaging or radiology"],
+  [80047, 89398, "Lab test"],
+  [90281, 99199, "Medicine service (shots, tests, therapy)"],
+];
+const HCPCS_KINDS = { A: "Supplies or ambulance", E: "Medical equipment", J: "Drug or injection", G: "Procedure or service" };
+
+export function codeKind(code) {
+  const c = String(code || "").trim().toUpperCase();
+  if (/^\d{5}$/.test(c)) {
+    const n = Number(c);
+    return CODE_KINDS.find(([lo, hi]) => n >= lo && n <= hi)?.[2] ?? "";
+  }
+  return HCPCS_KINDS[c[0]] ?? "";
+}

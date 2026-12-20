@@ -1,5 +1,6 @@
 import { useId, useState } from "react";
 import { Button } from "../ui.jsx";
+import { codeKind } from "../../content.js";
 
 const USD = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
 const money = (n) => USD.format(Number(n || 0));
@@ -12,6 +13,11 @@ const STATUS = {
   unverified: { label: "Unverified", cls: "bg-paper-2 text-ink-soft ring-1 ring-inset ring-line" },
   check: { label: "Check units", cls: "bg-warn-bg text-warn ring-1 ring-inset ring-warn/30" },
 };
+
+function Kind({ code }) {
+  const kind = codeKind(code);
+  return kind ? <span className="block font-sans text-xs font-normal text-muted">{kind}</span> : null;
+}
 
 function StatusBadge({ status }) {
   const { label, cls } = STATUS[status];
@@ -215,7 +221,10 @@ export default function ResultsTable({ lineItems, summary, onRetry, onManual, on
             className={`rounded-[var(--radius-card)] border p-4 ${status === "far" ? "border-flag/30 bg-flag-bg/40" : "border-line"}`}
           >
             <div className="flex items-center justify-between gap-3">
-              <span className="font-mono text-base font-semibold text-ink">{li.code}</span>
+              <span>
+                <span className="block font-mono text-base font-semibold text-ink">{li.code}</span>
+                <Kind code={li.code} />
+              </span>
               <StatusBadge status={status} />
             </div>
             <dl className="tnums mt-3 grid grid-cols-3 gap-2 font-mono text-sm">
@@ -256,7 +265,7 @@ export default function ResultsTable({ lineItems, summary, onRetry, onManual, on
       >
         <table className="w-full min-w-[40rem] border-collapse text-left">
           <caption className="sr-only">
-            Each billing code with its units, the amount charged, the CMS Medicare reference rate for those units, the
+            Each billing code and its general kind of service, with its units, the amount charged, the CMS Medicare reference rate for those units, the
             charge as a multiple of that rate, and its status, in the order they appear on the bill.
           </caption>
           <thead>
@@ -272,7 +281,10 @@ export default function ResultsTable({ lineItems, summary, onRetry, onManual, on
           <tbody className="tnums font-mono text-sm">
             {rows.map(({ li, status }) => (
               <tr key={li.index} className={status === "far" ? "bg-flag-bg/40" : ""}>
-                <th scope="row" className="border-t border-line px-4 py-3 font-semibold text-ink">{li.code}</th>
+                <th scope="row" className="border-t border-line px-4 py-3 font-semibold text-ink">
+                  {li.code}
+                  <Kind code={li.code} />
+                </th>
                 <td className="border-t border-line px-4 py-2 text-right">{unitsCell(li)}</td>
                 <td className="border-t border-line px-4 py-3 text-right text-ink">{money(li.charged)}</td>
                 <td className="border-t border-line px-4 py-3 text-right text-ink-soft">
