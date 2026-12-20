@@ -1,15 +1,12 @@
+import { SAMPLE_ROWS } from "../content.js";
+
 // A stylized fragment of an itemized statement showing the core reconciliation:
 // billed vs. Medicare reference, as a multiple. It's illustrative (sample data),
 // presented as a labelled figure for screen readers.
 
-const ROWS = [
-  { code: "99213", label: "Office visit, established patient", billed: 250.0, ref: 91.0 },
-  { code: "80053", label: "Comprehensive metabolic panel", billed: 210.0, ref: 11.6 },
-  { code: "36415", label: "Routine venipuncture", billed: 22.0, ref: 3.0 },
-];
 
 const money = (n) => `$${n.toFixed(2)}`;
-const MAX_MULTIPLE = Math.max(...ROWS.map((r) => r.billed / r.ref));
+const MAX_MULTIPLE = Math.max(...SAMPLE_ROWS.map((r) => r.billed / r.ref));
 
 export default function LedgerDemo() {
   return (
@@ -35,7 +32,7 @@ export default function LedgerDemo() {
             </tr>
           </thead>
           <tbody className="tnums font-mono text-sm">
-            {ROWS.map((r) => {
+            {SAMPLE_ROWS.map((r) => {
               const mult = r.billed / r.ref;
               return (
                 <tr key={r.code} className="border-t border-line/70 align-top">

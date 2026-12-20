@@ -1,14 +1,14 @@
-import { useId, useRef, useState } from "react";
+import { useId, useState } from "react";
 import { Button } from "../ui.jsx";
 
 const ACCEPT = "image/png,image/jpeg,application/pdf,.png,.jpg,.jpeg,.pdf";
 
 // Accessible upload: a real <input type="file"> with a <label> dropzone. Keyboard
 // and screen-reader users operate the input directly; pointer users can also drag.
-export default function UploadPanel({ file, onFile, onAnalyze, analyzing }) {
+// `ref` (a plain prop in React 19) reaches the input, so "Try another file" can reopen the picker.
+export default function UploadPanel({ ref, file, onFile, onAnalyze, analyzing }) {
   const inputId = useId();
   const hintId = useId();
-  const inputRef = useRef(null);
   const [dragging, setDragging] = useState(false);
 
   function handleDrop(e) {
@@ -22,7 +22,7 @@ export default function UploadPanel({ file, onFile, onAnalyze, analyzing }) {
     <div>
       {/* Input first so Tailwind `peer-*` on the label can reflect its focus state. */}
       <input
-        ref={inputRef}
+        ref={ref}
         id={inputId}
         type="file"
         accept={ACCEPT}
@@ -49,7 +49,15 @@ export default function UploadPanel({ file, onFile, onAnalyze, analyzing }) {
           <path d="M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3" strokeLinecap="round" strokeLinejoin="round" />
         </svg>
         <span className="text-base font-semibold text-ink">
-          {file ? "Choose a different file" : "Drag a bill here, or choose a file"}
+          {file ? (
+            "Choose a different file"
+          ) : (
+            <>
+              {/* Touch screens can't drag; their file picker offers the camera instead. */}
+              <span className="pointer-coarse:hidden">Drag a bill here, or choose a file</span>
+              <span className="hidden pointer-coarse:inline">Take a photo of your bill, or choose a file</span>
+            </>
+          )}
         </span>
         <span id={hintId} className="mt-1 text-sm text-muted">
           PNG, JPEG, or PDF · up to 4 MB · PDFs up to 30 pages

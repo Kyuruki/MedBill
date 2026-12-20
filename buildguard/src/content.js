@@ -88,6 +88,14 @@ export const DEFAULT_META = PAGE_META["/"];
 export const DISCLAIMER =
   "MedBill Analyzer is an informational tool, not legal, medical, or financial advice. It is not affiliated with CMS, Medicare, or any insurer. Medicare reference rates are a benchmark, not a statement of what you owe. Verify against your own bill and plan before acting.";
 
+// Illustrative statement rows: the home-page ledger figure and the analyzer's
+// "Try a sample bill" both use these, so the demo and the sample always agree.
+export const SAMPLE_ROWS = [
+  { code: "99213", label: "Office visit, established patient", billed: 250.0, ref: 91.0 },
+  { code: "80053", label: "Comprehensive metabolic panel", billed: 210.0, ref: 11.6 },
+  { code: "36415", label: "Routine venipuncture", billed: 22.0, ref: 3.0 },
+];
+
 // How-it-works steps, in order.
 export const STEPS = [
   {

@@ -1,3 +1,4 @@
+import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 
 // What /api/analyze returns for the mocked bill: one line in each status band.
@@ -47,26 +48,38 @@ test("upload -> results -> dispute letter, end to end", async ({ page }) => {
 
   const rows = page.getByRole("region", { name: /Line items compared/ }).locator("tbody tr");
   await expect(rows).toHaveCount(4);
-  await expect(rows.nth(0)).toContainText("Above reference");
-  await expect(rows.nth(1)).toContainText("Far above reference");
+  // Highest multiple first, unverified last.
+  await expect(rows.nth(0)).toContainText("Far above reference");
+  await expect(rows.nth(1)).toContainText("Above reference");
   await expect(rows.nth(2)).toContainText("Near reference");
   await expect(rows.nth(3)).toContainText("Unverified");
   await expect(page.getByText("13.6×")).toBeVisible(); // "Highest vs. reference" summary
   await expect(page.getByText("3 / 4")).toBeVisible();
 
   await page.getByLabel("Your name").fill("Jane Doe");
+  await page.getByLabel("Account number").fill("A-1234");
+  await page.getByLabel("Statement date").fill("March 4, 2026");
   await page.getByRole("button", { name: "Generate dispute letter" }).click();
 
   const letter = page.getByLabel("Generated dispute letter");
-  await expect(letter).toContainText("I am writing to request a review.");
+  await expect(letter).toHaveValue(/I am writing to request a review\./);
   await expect(letter).toBeFocused(); // keyboard / screen-reader users land on it
   const sent = letterCalls[0].postDataJSON();
   expect(sent.patient_name).toBe("Jane Doe");
+  expect(sent.account_no).toBe("A-1234");
+  expect(sent.statement_date).toBe("March 4, 2026");
+  expect(sent.provider_name).toBeNull(); // blank fields go as null so the backend uses placeholders
   expect(sent.line_items.map((li) => li.code)).toEqual(["99213", "70450", "85025", "99999"]);
 
+  // The letter is editable, and the download carries the edit.
+  await letter.fill("Edited by me.");
+  await expect(letter).toBeFocused();
   const download = page.waitForEvent("download");
   await page.getByRole("button", { name: "Download .txt" }).click();
-  expect((await download).suggestedFilename()).toBe("dispute-letter.txt");
+  const file = await download;
+  expect(file.suggestedFilename()).toBe("dispute-letter.txt");
+  const { readFile } = await import("node:fs/promises");
+  expect(await readFile(await file.path(), "utf8")).toBe("Edited by me.");
 });
 
 test("files over 4 MB are refused in the browser without an upload", async ({ page }) => {
@@ -107,3 +120,109 @@ test("an empty extraction shows guidance instead of a table", async ({ page }) =
   await expect(page.getByText("No billing line items found")).toBeVisible();
   await expect(page.getByRole("table")).toHaveCount(0);
 });
+
+test("results scroll into view and take focus", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  mockApi(page, "analyze", { json: ANALYZE_OK });
+  await upload(page);
+  await page.getByRole("button", { name: "Analyze bill" }).click();
+  const heading = page.getByRole("heading", { name: "Your results" });
+  await expect(heading).toBeFocused();
+  await expect(heading).toBeInViewport();
+});
+
+test("phones get cards with the multiple and status visible, not a sideways table", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  mockApi(page, "analyze", { json: ANALYZE_OK });
+  await upload(page);
+  await page.getByRole("button", { name: "Analyze bill" }).click();
+  await expect(page.getByRole("table")).toBeHidden();
+  const cards = page.getByRole("list", { name: /Line items compared/ }).getByRole("listitem");
+  await expect(cards).toHaveCount(4);
+  await expect(cards.first()).toContainText("70450");
+  await expect(cards.first()).toContainText("13.61×");
+  await expect(cards.first()).toContainText("$1,450.00");
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
+  expect(overflow).toBe(false);
+});
+
+test("a slow first analysis explains the wait", async ({ page }) => {
+  await page.clock.install();
+  page.route("**/api/analyze", () => {}); // never answers
+  await upload(page);
+  await page.getByRole("button", { name: "Analyze bill" }).click();
+  await expect(page.getByText("Analyzing your bill…")).toBeVisible();
+  await page.clock.runFor(9000);
+  await expect(page.getByText(/can take up to a minute/)).toBeVisible();
+});
+
+test("a network failure shows a readable message, not the browser's", async ({ page }) => {
+  page.route("**/api/analyze", (r) => r.abort("internetdisconnected"));
+  await upload(page);
+  await page.getByRole("button", { name: "Analyze bill" }).click();
+  await expect(page.getByRole("alert")).toHaveText("We couldn't reach the server. Check your connection and try again.");
+});
+
+test("choosing a new file clears the previous results", async ({ page }) => {
+  mockApi(page, "analyze", { json: ANALYZE_OK });
+  await upload(page);
+  await page.getByRole("button", { name: "Analyze bill" }).click();
+  await expect(page.getByRole("heading", { name: "Your results" })).toBeVisible();
+  await page.locator('input[type="file"]').setInputFiles({ ...BILL, name: "other.png" });
+  await expect(page.getByRole("heading", { name: "Your results" })).toHaveCount(0);
+});
+
+test("the sample analysis works with no upload and never calls the API", async ({ page }) => {
+  const analyzeCalls = mockApi(page, "analyze", { json: ANALYZE_OK });
+  const letterCalls = mockApi(page, "generate-letter", { json: {} });
+  await page.goto("/analyze");
+  await page.getByRole("button", { name: "See a sample analysis" }).click();
+  await expect(page.getByRole("heading", { name: "Sample results" })).toBeFocused();
+  await expect(page.getByText("Illustrative charges, not a real bill.")).toBeVisible();
+  await expect(page.getByRole("region", { name: /Line items compared/ }).locator("tbody tr")).toHaveCount(3);
+  await expect(page.getByRole("button", { name: "Generate dispute letter" })).toHaveCount(0);
+  expect(analyzeCalls).toHaveLength(0);
+  expect(letterCalls).toHaveLength(0);
+});
+
+test("an empty extraction offers a way to try again", async ({ page }) => {
+  mockApi(page, "analyze", { json: { status: "ok", request_id: "e2e", line_items: [], line_items_found: 0 } });
+  await upload(page);
+  await page.getByRole("button", { name: "Analyze bill" }).click();
+  await expect(page.getByText(/patient portal/)).toBeVisible();
+  const chooser = page.waitForEvent("filechooser");
+  await page.getByRole("button", { name: "Try another file" }).click();
+  await chooser;
+});
+
+test("printing with a letter on screen prints only the full letter", async ({ page }) => {
+  mockApi(page, "analyze", { json: ANALYZE_OK });
+  const long = Array.from({ length: 80 }, (_, i) => `Line ${i + 1} of the letter.`).join("\n");
+  mockApi(page, "generate-letter", { json: { status: "ok", letter: long } });
+  await upload(page);
+  await page.getByRole("button", { name: "Analyze bill" }).click();
+  await page.getByRole("button", { name: "Generate dispute letter" }).click();
+  await expect(page.getByLabel("Generated dispute letter")).toBeVisible();
+  await page.emulateMedia({ media: "print" });
+  await expect(page.getByLabel("Generated dispute letter")).toBeHidden(); // the clipped textarea
+  const printed = page.getByText("Line 80 of the letter.").filter({ visible: true });
+  await expect(printed).toHaveCount(1);
+  await expect(printed).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Check a medical bill" })).toBeHidden();
+  await expect(page.getByRole("heading", { name: "Your results" })).toBeHidden();
+  await expect(page.getByRole("button", { name: "Print" })).toBeHidden();
+});
+
+for (const [label, viewport] of [["desktop", { width: 1280, height: 800 }], ["phone", { width: 390, height: 844 }]]) {
+  test(`results and letter on ${label} have no WCAG 2.1 AA violations`, async ({ page }) => {
+    await page.setViewportSize(viewport);
+    mockApi(page, "analyze", { json: ANALYZE_OK });
+    mockApi(page, "generate-letter", { json: { status: "ok", letter: "Dear Billing Office,\n\nPlease review." } });
+    await upload(page);
+    await page.getByRole("button", { name: "Analyze bill" }).click();
+    await page.getByRole("button", { name: "Generate dispute letter" }).click();
+    await expect(page.getByLabel("Generated dispute letter")).toBeVisible();
+    const { violations } = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
+    expect(violations.map((v) => `${v.id}: ${v.help}`)).toEqual([]);
+  });
+}
