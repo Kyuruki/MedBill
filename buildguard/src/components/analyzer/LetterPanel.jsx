@@ -1,9 +1,17 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { Button } from "../ui.jsx";
 
-function Field({ id, label, value, onChange }) {
+const FIELDS = [
+  { key: "patient_name", label: "Your name", autoComplete: "name" },
+  { key: "provider_name", label: "Provider name" },
+  { key: "account_no", label: "Account number", hint: "As printed on the bill" },
+  { key: "statement_date", label: "Statement date", hint: "e.g. March 4, 2026" },
+];
+
+function Field({ label, hint, value, onChange, autoComplete = "off" }) {
+  const id = useId();
   return (
-    <div className="flex-1">
+    <div>
       <label htmlFor={id} className="mb-1.5 block text-sm font-medium text-ink">
         {label} <span className="font-normal text-muted">(optional)</span>
       </label>
@@ -11,9 +19,10 @@ function Field({ id, label, value, onChange }) {
         id={id}
         type="text"
         value={value}
+        placeholder={hint}
         onChange={(e) => onChange(e.target.value)}
         className="w-full rounded-lg border border-line bg-paper px-3 py-2.5 text-ink placeholder:text-muted focus-visible:border-brand-500"
-        autoComplete="off"
+        autoComplete={autoComplete}
       />
     </div>
   );
@@ -21,28 +30,33 @@ function Field({ id, label, value, onChange }) {
 
 export default function LetterPanel({
   canGenerate,
-  patientName,
-  providerName,
-  onPatient,
-  onProvider,
+  sample,
+  details,
+  onDetail,
   onGenerate,
   loading,
   letter,
+  onLetterChange,
   error,
 }) {
-  const patientId = useId();
-  const providerId = useId();
   const letterRef = useRef(null);
+  const hadLetter = useRef(false);
+  const flashTimer = useRef(null);
   const [copyMsg, setCopyMsg] = useState("");
 
-  // Move focus to the letter once it's generated, so keyboard/AT users land on it.
+  // Focus the letter when one arrives (not on every keystroke while editing it), so
+  // keyboard/AT users land on it.
   useEffect(() => {
-    if (letter && letterRef.current) letterRef.current.focus();
+    if (letter != null && !hadLetter.current) letterRef.current?.focus();
+    hadLetter.current = letter != null;
   }, [letter]);
 
+  useEffect(() => () => clearTimeout(flashTimer.current), []);
+
   function flash(msg) {
+    clearTimeout(flashTimer.current);
     setCopyMsg(msg);
-    setTimeout(() => setCopyMsg(""), 3000);
+    flashTimer.current = setTimeout(() => setCopyMsg(""), 3000);
   }
 
   function copy() {
@@ -64,58 +78,87 @@ export default function LetterPanel({
     a.href = url;
     a.download = "dispute-letter.txt";
     a.click();
-    URL.revokeObjectURL(url);
+    // ponytail: deferred revoke; some browsers drop the download if revoked in the same tick.
+    setTimeout(() => URL.revokeObjectURL(url), 0);
+  }
+
+  let intro;
+  if (sample) {
+    intro = (
+      <p className="mt-2 max-w-prose text-sm text-ink-soft">
+        This is sample data, so there's no letter to draft. Upload your own itemized bill above and, if any charges
+        check out above the CMS reference rate, you can draft a review request here.
+      </p>
+    );
+  } else if (!canGenerate) {
+    intro = (
+      <p className="mt-2 text-sm text-ink-soft">
+        None of the codes we could check came out above the CMS reference rate, so there's nothing here for a letter to
+        argue. That isn't a verdict on the bill as a whole: anything marked Unverified wasn't checked at all.
+      </p>
+    );
   }
 
   return (
-    <section aria-labelledby="letter-heading" className="border-t border-line pt-8">
-      <h2 id="letter-heading" className="text-xl font-semibold tracking-tight text-ink">
-        Draft a dispute letter
-      </h2>
+    <section aria-labelledby="letter-heading" className="border-t border-line pt-8 print:border-0 print:pt-0">
+      <div className="print:hidden">
+        <h2 id="letter-heading" className="text-xl font-semibold tracking-tight text-ink">
+          Draft a dispute letter
+        </h2>
 
-      {!canGenerate ? (
-        <p className="mt-2 text-sm text-ink-soft">
-          None of the codes we could check came out above the CMS reference rate, so there's nothing here for a letter to
-          argue. That isn't a verdict on the bill as a whole: anything marked Unverified wasn't checked at all.
-        </p>
-      ) : (
-        <>
-          <p className="mt-2 max-w-prose text-sm text-ink-soft">
-            Add your name and the provider if you like, or leave them blank and the letter uses placeholders you can
-            fill in. The letter only argues charges we verified against CMS data.
-          </p>
+        {intro ?? (
+          <>
+            <p className="mt-2 max-w-prose text-sm text-ink-soft">
+              Fill in what you have, or leave fields blank and the letter uses placeholders you can edit afterwards. The
+              letter only argues charges we verified against CMS data.
+            </p>
 
-          <div className="mt-5 flex flex-col gap-4 sm:flex-row">
-            <Field id={patientId} label="Your name" value={patientName} onChange={onPatient} />
-            <Field id={providerId} label="Provider name" value={providerName} onChange={onProvider} />
-          </div>
+            <div className="mt-5 grid gap-4 sm:grid-cols-2">
+              {FIELDS.map((f) => (
+                <Field
+                  key={f.key}
+                  label={f.label}
+                  hint={f.hint}
+                  autoComplete={f.autoComplete}
+                  value={details[f.key]}
+                  onChange={(v) => onDetail(f.key, v)}
+                />
+              ))}
+            </div>
 
-          <div className="mt-5">
-            <Button type="button" size="lg" onClick={onGenerate} disabled={loading} aria-busy={loading}>
-              {loading ? "Drafting…" : "Generate dispute letter"}
-            </Button>
-          </div>
-        </>
-      )}
+            <div className="mt-5">
+              <Button type="button" size="lg" onClick={onGenerate} disabled={loading} aria-busy={loading}>
+                {loading ? "Drafting…" : letter != null ? "Draft again" : "Generate dispute letter"}
+              </Button>
+              {loading && <p className="mt-2 text-sm text-muted">This usually takes 5 to 15 seconds.</p>}
+            </div>
+          </>
+        )}
 
-      {/* Assertive: a letter error should interrupt. */}
-      <div aria-live="assertive" role="alert" className="mt-4 empty:hidden">
-        {error && <p className="text-sm font-medium text-flag">{error}</p>}
+        {/* Assertive: a letter error should interrupt. */}
+        <div aria-live="assertive" role="alert" className="mt-4 empty:mt-0">
+          {error && <p className="text-sm font-medium text-flag">{error}</p>}
+        </div>
       </div>
 
-      {letter && (
-        <div className="mt-6">
-          <div
+      {letter != null && (
+        <div className="mt-6 print:mt-0">
+          <textarea
             ref={letterRef}
-            tabIndex={-1}
             aria-label="Generated dispute letter"
-            className="max-h-[28rem] overflow-y-auto whitespace-pre-wrap rounded-[var(--radius-card)] border border-line bg-paper-2 p-6 text-[0.95rem] leading-relaxed text-ink"
-          >
-            {letter}
-          </div>
-          <div className="mt-3 flex flex-wrap items-center gap-3">
+            value={letter}
+            onChange={(e) => onLetterChange(e.target.value)}
+            spellCheck
+            rows={18}
+            className="block min-h-[20rem] w-full resize-y rounded-[var(--radius-card)] border border-line bg-paper-2 p-6 text-[0.95rem] leading-relaxed text-ink [field-sizing:content] focus-visible:border-brand-500 print:hidden"
+          />
+          {/* A textarea prints clipped to its box, so print a plain copy instead. */}
+          <div className="hidden whitespace-pre-wrap text-[11pt] leading-relaxed text-black print:block">{letter}</div>
+
+          <div className="mt-3 flex flex-wrap items-center gap-3 print:hidden">
             <Button type="button" variant="secondary" onClick={copy}>Copy</Button>
             <Button type="button" variant="secondary" onClick={download}>Download .txt</Button>
+            <Button type="button" variant="secondary" onClick={() => window.print()}>Print</Button>
             <span
               aria-live="polite"
               className={`text-sm empty:hidden ${copyMsg.startsWith("Copied") ? "text-ok" : "text-warn"}`}
@@ -123,7 +166,10 @@ export default function LetterPanel({
               {copyMsg}
             </span>
           </div>
-          <p className="mt-3 text-xs text-muted">Review and edit the letter before sending. It's a starting point you control.</p>
+          <p className="mt-3 text-xs text-muted print:hidden">
+            You can edit the letter right here. Copy, download, and print use your edited version. Check every code and
+            amount against your bill before sending.
+          </p>
         </div>
       )}
     </section>

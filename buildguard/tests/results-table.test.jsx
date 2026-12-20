@@ -50,4 +50,35 @@ describe("ResultsTable status bands", () => {
     expect(html).toContain("No billing line items found");
     expect(html).not.toContain("<table");
   });
+
+  it("sorts by multiple, highest first, with unverified rows last", () => {
+    const rows = [item("11111", 1.2), item("99999", 9, false), item("22222", 8), item("33333", 3)];
+    const html = renderToStaticMarkup(
+      <ResultsTable lineItems={rows} summary={{ totalCharged: 0, maxMultiple: 0, verifiedCount: 0, total: 0 }} />,
+    );
+    const codes = [...html.matchAll(/<th scope="row"[^>]*>(\d{5})<\/th>/g)].map((m) => m[1]);
+    expect(codes).toEqual(["22222", "33333", "11111", "99999"]);
+  });
+
+  it("formats money with thousands separators", () => {
+    const html = renderToStaticMarkup(
+      <ResultsTable lineItems={[{ ...item("70450", 2), charged: 1450 }]} summary={{ totalCharged: 12345.6, maxMultiple: 0, verifiedCount: 1, total: 1 }} />,
+    );
+    expect(html).toContain("$1,450.00");
+    expect(html).toContain("$12,345.60");
+  });
+
+  it("Unverified is styled neutral, not with the amber 'above' colours", () => {
+    const html = renderToStaticMarkup(
+      <ResultsTable lineItems={[item("99999", 9, false)]} summary={{ totalCharged: 0, maxMultiple: 0, verifiedCount: 0, total: 1 }} />,
+    );
+    const badge = html.match(/<span class="([^"]*)"><span aria-hidden="true"[^>]*><\/span>Unverified/)[1];
+    expect(badge).not.toContain("warn");
+  });
+
+  it("the empty state offers a retry only when given one", () => {
+    const withRetry = renderToStaticMarkup(<ResultsTable lineItems={[]} summary={{}} onRetry={() => {}} />);
+    expect(withRetry).toContain("Try another file");
+    expect(renderToStaticMarkup(<ResultsTable lineItems={[]} summary={{}} />)).not.toContain("Try another file");
+  });
 });

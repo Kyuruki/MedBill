@@ -1,15 +1,20 @@
-const money = (n) => `$${Number(n || 0).toFixed(2)}`;
+import { Button } from "../ui.jsx";
+
+const USD = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
+const money = (n) => USD.format(Number(n || 0));
+
+const STATUS = {
+  far: { label: "Far above reference", cls: "bg-flag-bg text-flag" },
+  above: { label: "Above reference", cls: "bg-warn-bg text-warn" },
+  near: { label: "Near reference", cls: "bg-ok-bg text-ok" },
+  // Neutral, not amber: an unchecked code is missing information, not a warning sign.
+  unverified: { label: "Unverified", cls: "bg-paper-2 text-ink-soft ring-1 ring-inset ring-line" },
+};
 
 function StatusBadge({ status }) {
-  const map = {
-    far: { label: "Far above reference", cls: "bg-flag-bg text-flag" },
-    above: { label: "Above reference", cls: "bg-warn-bg text-warn" },
-    near: { label: "Near reference", cls: "bg-ok-bg text-ok" },
-    unverified: { label: "Unverified", cls: "bg-warn-bg text-warn" },
-  };
-  const { label, cls } = map[status];
+  const { label, cls } = STATUS[status];
   return (
-    <span className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium ${cls}`}>
+    <span className={`inline-flex items-center whitespace-nowrap rounded-full px-2.5 py-0.5 font-sans text-xs font-medium ${cls}`}>
       <span aria-hidden="true" className="mr-1.5 h-1.5 w-1.5 rounded-full bg-current" />
       {label}
     </span>
@@ -27,7 +32,15 @@ function rowStatus(li) {
   return "near";
 }
 
-// A summary stat. The overcharge one is emphasized when money is at stake.
+// Highest multiple first so the rows worth reading are on top; unverified rows last.
+// Stable sort keeps bill order among equals.
+function sortForDisplay(lineItems) {
+  const key = (li) => (li.found_in_fee_schedule && li.overcharge_multiple != null ? li.overcharge_multiple : -1);
+  return [...lineItems].sort((a, b) => key(b) - key(a));
+}
+
+const multipleText = (li) => (li.overcharge_multiple != null ? `${li.overcharge_multiple.toFixed(2)}×` : null);
+
 function Stat({ label, value, tone = "ink" }) {
   const tones = { ink: "text-ink", flag: "text-flag" };
   return (
@@ -38,18 +51,33 @@ function Stat({ label, value, tone = "ink" }) {
   );
 }
 
-export default function ResultsTable({ lineItems, summary }) {
-  if (!lineItems.length) {
-    return (
-      <div className="rounded-[var(--radius-card)] border border-line bg-paper-2 p-6 text-center">
-        <p className="font-semibold text-ink">No billing line items found</p>
-        <p className="mx-auto mt-1 max-w-md text-sm text-ink-soft">
-          We couldn't read any lines with both a 5-digit code and a dollar amount. A clearer, well-lit photo of the
-          itemized statement (not the summary page) usually reads better.
-        </p>
-      </div>
-    );
-  }
+function EmptyState({ onRetry }) {
+  return (
+    <div className="rounded-[var(--radius-card)] border border-line bg-paper-2 p-6">
+      <p className="font-semibold text-ink">No billing line items found</p>
+      <p className="mt-1 max-w-prose text-sm text-ink-soft">
+        We couldn't read any lines with both a 5-digit code and a dollar amount. That usually means the photo or page
+        wasn't the right one, not that your bill is fine. Things that usually help:
+      </p>
+      <ul className="mt-3 list-disc space-y-1 pl-5 text-sm text-ink-soft">
+        <li>Upload the <strong className="font-semibold text-ink">itemized</strong> statement (one line per service with a code), not the summary page.</li>
+        <li>Download the PDF from your patient portal instead of photographing paper.</li>
+        <li>If you photograph it: flat, well lit, the whole page in frame, no glare.</li>
+        <li>Dental bills aren't supported: their D-codes have no CMS reference rate.</li>
+      </ul>
+      {onRetry && (
+        <Button type="button" variant="secondary" className="mt-5" onClick={onRetry}>
+          Try another file
+        </Button>
+      )}
+    </div>
+  );
+}
+
+export default function ResultsTable({ lineItems, summary, onRetry }) {
+  if (!lineItems.length) return <EmptyState onRetry={onRetry} />;
+
+  const rows = sortForDisplay(lineItems).map((li) => ({ li, status: rowStatus(li) }));
 
   return (
     <div className="space-y-6">
@@ -63,17 +91,47 @@ export default function ResultsTable({ lineItems, summary }) {
         <Stat label="Codes we could check" value={`${summary.verifiedCount} / ${summary.total}`} />
       </dl>
 
-      {/* Scrollable on narrow screens; the region is keyboard-focusable so it can be scrolled. */}
+      {/* Phones: one card per line, so the multiple and status are visible without
+          scrolling sideways. display:none keeps only one layout in the a11y tree. */}
+      <ul aria-label="Line items compared to CMS Medicare reference rates" className="space-y-3 sm:hidden">
+        {rows.map(({ li, status }, i) => (
+          <li
+            key={i}
+            className={`rounded-[var(--radius-card)] border p-4 ${status === "far" ? "border-flag/30 bg-flag-bg/40" : "border-line"}`}
+          >
+            <div className="flex items-center justify-between gap-3">
+              <span className="font-mono text-base font-semibold text-ink">{li.code}</span>
+              <StatusBadge status={status} />
+            </div>
+            <dl className="tnums mt-3 grid grid-cols-3 gap-2 font-mono text-sm">
+              <div>
+                <dt className="font-sans text-xs text-muted">Charged</dt>
+                <dd className="text-ink">{money(li.charged)}</dd>
+              </div>
+              <div>
+                <dt className="font-sans text-xs text-muted">Medicare</dt>
+                <dd className="text-ink-soft">{li.medicare_rate != null ? money(li.medicare_rate) : "-"}</dd>
+              </div>
+              <div>
+                <dt className="font-sans text-xs text-muted">vs. reference</dt>
+                <dd className={status === "far" ? "font-semibold text-flag" : "text-ink"}>{multipleText(li) ?? "-"}</dd>
+              </div>
+            </dl>
+          </li>
+        ))}
+      </ul>
+
+      {/* Wider screens: the table. Scrollable as a fallback; focusable so it can be scrolled. */}
       <div
         role="region"
         aria-label="Line items compared to CMS Medicare reference rates"
         tabIndex={0}
-        className="overflow-x-auto rounded-[var(--radius-card)] border border-line"
+        className="hidden overflow-x-auto rounded-[var(--radius-card)] border border-line sm:block"
       >
         <table className="w-full min-w-[36rem] border-collapse text-left">
           <caption className="sr-only">
             Each billing code with the amount charged, the CMS Medicare reference rate, the charge as a multiple of that
-            rate, and its status.
+            rate, and its status, highest multiple first.
           </caption>
           <thead>
             <tr className="border-b border-line bg-paper-2 text-xs uppercase tracking-wide text-muted">
@@ -85,30 +143,25 @@ export default function ResultsTable({ lineItems, summary }) {
             </tr>
           </thead>
           <tbody className="tnums font-mono text-sm">
-            {lineItems.map((li, i) => {
-              const status = rowStatus(li);
-              return (
-                <tr key={i} className={status === "far" ? "bg-flag-bg/40" : ""}>
-                  <th scope="row" className="border-t border-line px-4 py-3 font-semibold text-ink">{li.code}</th>
-                  <td className="border-t border-line px-4 py-3 text-right text-ink">{money(li.charged)}</td>
-                  <td className="border-t border-line px-4 py-3 text-right text-ink-soft">
-                    {li.medicare_rate != null ? money(li.medicare_rate) : "-"}
-                  </td>
-                  <td className="border-t border-line px-4 py-3 text-right">
-                    {li.overcharge_multiple != null ? (
-                      <span className={status === "far" ? "font-semibold text-flag" : "text-ink"}>
-                        {li.overcharge_multiple}×
-                      </span>
-                    ) : (
-                      <span className="text-muted">-</span>
-                    )}
-                  </td>
-                  <td className="border-t border-line px-4 py-3">
-                    <StatusBadge status={status} />
-                  </td>
-                </tr>
-              );
-            })}
+            {rows.map(({ li, status }, i) => (
+              <tr key={i} className={status === "far" ? "bg-flag-bg/40" : ""}>
+                <th scope="row" className="border-t border-line px-4 py-3 font-semibold text-ink">{li.code}</th>
+                <td className="border-t border-line px-4 py-3 text-right text-ink">{money(li.charged)}</td>
+                <td className="border-t border-line px-4 py-3 text-right text-ink-soft">
+                  {li.medicare_rate != null ? money(li.medicare_rate) : "-"}
+                </td>
+                <td className="border-t border-line px-4 py-3 text-right">
+                  {multipleText(li) ? (
+                    <span className={status === "far" ? "font-semibold text-flag" : "text-ink"}>{multipleText(li)}</span>
+                  ) : (
+                    <span className="text-muted">-</span>
+                  )}
+                </td>
+                <td className="border-t border-line px-4 py-3">
+                  <StatusBadge status={status} />
+                </td>
+              </tr>
+            ))}
           </tbody>
         </table>
       </div>

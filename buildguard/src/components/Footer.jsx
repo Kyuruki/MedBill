@@ -11,7 +11,7 @@ const FOOTER_LINKS = [
 
 export default function Footer() {
   return (
-    <footer className="mt-20 border-t border-line bg-paper-2">
+    <footer className="print:hidden mt-20 border-t border-line bg-paper-2">
       <Container className="py-12">
         <div className="flex flex-col gap-8 md:flex-row md:items-start md:justify-between">
           <div className="max-w-sm">
