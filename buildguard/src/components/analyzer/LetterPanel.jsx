@@ -46,7 +46,7 @@ export default function LetterPanel({
   const original = useRef(null); // the letter as drafted, to tell whether it was edited
   const flashTimer = useRef(null);
   const [copyMsg, setCopyMsg] = useState("");
-  // Uploads can't read quantities, so a scan's letter waits for this tick.
+  // Quantities can't always be read from an upload, so a scan's letter waits for this tick.
   const [unitsChecked, setUnitsChecked] = useState(false);
   const needsUnitsCheck = source === "scan" && !unitsChecked;
   const checkId = useId();
@@ -173,7 +173,7 @@ export default function LetterPanel({
                   className="mt-0.5 h-5 w-5 shrink-0 accent-brand-600"
                 />
                 <label htmlFor={checkId}>
-                  I checked each line's <strong className="font-semibold">Units</strong> against my bill (we can't read
+                  I checked each line's <strong className="font-semibold">Units</strong> against my bill (we can't always read
                   quantities, so a multi-unit line compared as 1 unit looks higher than it is).
                 </label>
               </div>
@@ -198,6 +198,11 @@ export default function LetterPanel({
 
       {letter != null && (
         <div className="mt-6 print:mt-0">
+          <p className="mb-3 text-xs text-muted print:hidden">
+            You can edit the letter in the box below. Copy, download, and print use your edited version.
+            {/\[[^\]]+\]/.test(letter) && " Before sending, replace anything in [square brackets] with your details."}{" "}
+            Check every code and amount against your bill.
+          </p>
           <div className="mb-3 flex flex-wrap items-center gap-3 print:hidden">
             <Button type="button" variant="secondary" onClick={copy}>
               {copyMsg.startsWith("Copied") ? "Copied ✓" : "Copy"}
@@ -223,11 +228,6 @@ export default function LetterPanel({
           {/* A textarea prints clipped to its box, so print a plain copy instead. */}
           <div className="hidden whitespace-pre-wrap text-[11pt] leading-relaxed text-black print:block">{letter}</div>
 
-          <p className="mt-3 text-xs text-muted print:hidden">
-            You can edit the letter right here. Copy, download, and print use your edited version.
-            {/\[[^\]]+\]/.test(letter) && " Before sending, replace anything in [square brackets] with your details."}{" "}
-            Check every code and amount against your bill.
-          </p>
           <div className="mt-6 border-t border-line pt-4 print:hidden">
             <Button type="button" variant="secondary" onClick={draft} disabled={loading} aria-busy={loading}>
               {loading ? "Drafting…" : "Draft again"}

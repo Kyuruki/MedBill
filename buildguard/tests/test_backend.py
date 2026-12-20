@@ -262,6 +262,10 @@ class TestUnitsHint:
         ("85025 CBC 12 90.00", 12),
         ("| 11/01/2026 | 85025 | Complete blood count | 3 | $90.00 |", 3),  # OCR'd table borders
         ("85025 Complete blood count |3| $90.00", 3),
+        ("85025 Complete blood count ] 3 [ $90.00", 3),                   # borders read as brackets
+        ("85025 Complete blood count l 3 l $90.00", 3),                   # ...or as l / I
+        ("85025 Complete blood count I3! $90.00", 3),                     # ...glued to the digit
+        ("85025 Complete blood count 3 | 90.00", 3),
         ("11/01/2026 70450 CT head without contrast 1 $1,450.00", None),  # 1 is no hint
         ("99213 Office visit $250.00", None),                              # no qty column
         ("80053 Vitamin B12 $30.00", None),                                # digits glued to a word
@@ -450,6 +454,11 @@ class TestBuildLetterUserContent:
 
     def test_letter_prompt_acknowledges_hospital_facility_payments(self):
         assert "separate facility payment" in backend.LETTER_SYSTEM_PROMPT
+
+    def test_letter_prompt_doesnt_say_how_codes_were_captured(self):
+        prompt = backend.LETTER_SYSTEM_PROMPT
+        assert "Do not say how they were taken" in prompt
+        assert "read automatically from a scanned copy of the bill, say so plainly" not in prompt
 
     def test_letter_prompt_doesnt_demand_the_medicare_price(self):
         assert "not a price the patient is entitled to" in backend.LETTER_SYSTEM_PROMPT

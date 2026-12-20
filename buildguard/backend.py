@@ -64,6 +64,11 @@ COARSE_ANALYZE_PER_MIN = 30
 COARSE_LETTER_PER_HOUR = 15
 COARSE_LOOKUP_PER_MIN = 30
 
+# Tesseract page segmentation mode 4: one column of text of variable sizes. Itemized
+# bills are read row by row, and the default mode (3) splits a ruled table into column
+# blocks, which dropped the narrow Qty column entirely on real Tesseract 5.3 output.
+OCR_CONFIG = "--psm 4"
+
 LETTER_MODEL = "claude-haiku-4-5-20251001"
 LETTER_MAX_TOKENS = 1500
 
@@ -128,8 +133,19 @@ ZIP_AFTER_STATE = re.compile(r"\b[A-Za-z]{2}\.?\s+(\d{5})(?:-\d{4})?\b")
 # A small whole number standing alone right before the first amount, after the code:
 # "85025 Complete blood count 3 $90.00". It is usually the Qty column, but a description
 # can end in a number too, so it is only ever offered to the user as a hint, never applied.
-# Table borders survive OCR as "|", so they count as separators.
-QTY_BEFORE_AMOUNT = re.compile(r"(?:^|[\s|])(\d{1,3})[\s|]*$")
+# Ruled-table borders survive OCR as stray "|", "[", "]", "l", "I", "!" and the like,
+# standalone or glued to the digit, so those characters count as separators.
+TABLE_BORDER = "|[](){}!lI/\\"
+
+
+def qty_before_amount(between: str) -> Optional[int]:
+    """The quantity in the text between a line's code and its first amount, if the last
+    thing there (ignoring table borders) is a 1-3 digit number. Only ever a hint."""
+    tokens = [t.strip(TABLE_BORDER) for t in between.split()]
+    tokens = [t for t in tokens if t]
+    if not tokens or not re.fullmatch(r"\d{1,3}", tokens[-1]):
+        return None
+    return int(tokens[-1])
 
 
 # ---------------------------------------------------------------------------
@@ -225,7 +241,7 @@ def ocr_image_bytes(data: bytes) -> str:
 
     try:
         img.load()
-        return pytesseract.image_to_string(img)
+        return pytesseract.image_to_string(img, config=OCR_CONFIG)
     except Image.DecompressionBombError:
         raise HTTPException(status_code=400, detail="Image is too large to process.")
     except (OSError, pytesseract.TesseractError):
@@ -269,7 +285,7 @@ def ocr_pdf_bytes(data: bytes) -> str:
             pix = page.get_pixmap(dpi=PDF_RENDER_DPI, colorspace=fitz.csRGB, alpha=False)
             img = Image.frombytes("RGB", (pix.width, pix.height), pix.samples)
             try:
-                page_text = pytesseract.image_to_string(img)
+                page_text = pytesseract.image_to_string(img, config=OCR_CONFIG)
             except pytesseract.TesseractError:
                 page_text = ""
             text_parts.append(f"--- Page {i + 1} ---\n{page_text}")
@@ -317,8 +333,8 @@ def extract_line_items(text: str) -> list[dict]:
             continue
         first_money = MONEY_PATTERN.search(line)
         between = line[code_match.end():first_money.start()] if first_money.start() > code_match.end() else ""
-        qty = QTY_BEFORE_AMOUNT.search(between)
-        units_hint = int(qty.group(1)) if qty and 2 <= int(qty.group(1)) <= MAX_UNITS else None
+        qty = qty_before_amount(between)
+        units_hint = qty if qty is not None and 2 <= qty <= MAX_UNITS else None
         line_items.append(
             {
                 "code": code_match.group(1),
@@ -496,7 +512,7 @@ Rules for the letter you produce:
 - State that the patient is requesting a review of the listed charges.
 - For each code, cite the amount billed and the CMS Medicare reference rate as a benchmark (a reasonable reference point, not a legal entitlement to that exact rate).
 - Politely request an itemized justification or an adjustment for the listed charges. Do not ask the provider to match, align with or reduce to the Medicare rate: it is a benchmark for comparison, not a price the patient is entitled to. Describe each one factually by its billed amount, reference rate and multiple; do not call the charges excessive, unreasonable, inflated or significantly higher.
-- Early in the letter, say where the codes and amounts came from, as the Source line in the data states: if they were read automatically from a scanned copy of the bill, say so plainly and ask the provider to correct any that were misread; if the patient copied them by hand from the bill, ask the provider to correct any that do not match their records, without describing how they were entered.
+- Early in the letter, say the codes and amounts below were taken from the patient's copy of the bill, and ask the provider to correct any that do not match their records. Do not say how they were taken (scanned, read automatically, typed or copied).
 - In one sentence, acknowledge that these reference rates are from Medicare's physician and lab fee schedules, and that for hospital services Medicare also makes a separate facility payment, so the comparison is a starting point for the review rather than a precise price.
 - When an item covers more than one unit, cite the number of units and compare the billed amount with the reference rate for that many units.
 - Include a sentence stating that this letter is a request for review and is not an acknowledgment of the debt or of any amount owed.

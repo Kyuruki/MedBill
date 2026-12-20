@@ -106,8 +106,8 @@ function UnverifiedNote({ li }) {
 
 const LEGEND = [
   ["check", "your bill may show several units on this line; confirm them to see its real comparison."],
-  ["near", "under 2×. Typical: private insurers pay about 2 to 2.5× Medicare on average."],
-  ["above", "2× to 5×. Higher than average; reasonable to ask about."],
+  ["near", "under 2×. Below what private insurers typically pay (about 2 to 2.5× Medicare on average)."],
+  ["above", "2× to 5×. Around or above typical private prices; reasonable to ask about."],
   ["far", "5× or more. An outlier worth questioning."],
   ["unverified", "code not in the CMS data, so not checked."],
 ];

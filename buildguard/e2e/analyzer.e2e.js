@@ -326,7 +326,7 @@ test("setting Units on an uploaded line re-compares it, and the letter sends the
   await upload(page);
   await page.getByRole("button", { name: "Analyze bill" }).click();
   await expect(page.getByText("What the labels mean")).toBeVisible();
-  await expect(page.getByText(/under 2×\. Typical/)).toBeVisible();
+  await expect(page.getByText(/under 2×\. Below what private insurers typically pay/)).toBeVisible();
 
   // 99213: $250 vs $91 is 2.75x "Above"; at 2 units it is 1.37x "Near".
   const row = page.getByRole("region", { name: /Line items compared/ }).locator("tbody tr", { hasText: "99213" });

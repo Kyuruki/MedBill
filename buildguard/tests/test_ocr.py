@@ -6,6 +6,7 @@ binary: they skip locally when it is missing, but never in CI (CI installs it, a
 silently-skipped OCR test would be worse than a failing one)."""
 
 import io
+from pathlib import Path
 import os
 import shutil
 
@@ -105,6 +106,12 @@ class TestPdfGuards:
         assert "too large" in exc.value.detail
 
 
+# A browser-rendered ruled table with a narrow Qty column (all data made up). The
+# default page segmentation dropped its Qty column on Tesseract 5.3; PIL-drawn tables
+# didn't reproduce that, so this is the real image.
+RULED_TABLE_BILL = Path(__file__).parent / "fixtures" / "ruled_table_bill.png"
+
+
 @needs_tesseract
 class TestStage1EndToEnd:
     """Real OCR on a synthetic bill. The header, account and total lines carry 5-digit
@@ -114,6 +121,14 @@ class TestStage1EndToEnd:
     def test_png_bill(self):
         text = backend.ocr_image_bytes(render_bill_png())
         assert extracted(text) == EXPECTED
+
+    def test_ruled_table_keeps_the_qty_column(self):
+        items = backend.extract_line_items(backend.ocr_image_bytes(RULED_TABLE_BILL.read_bytes()))
+        by_code = {i["code"]: i for i in items}
+        assert by_code["85025"]["charged"] == 90.0
+        assert by_code["85025"]["units_hint"] == 3
+        assert by_code["99213"]["units_hint"] is None
+        assert by_code["70450"]["charged"] == 1450.0
 
     def test_pdf_bill(self):
         text = backend.ocr_pdf_bytes(make_pdf(lines=BILL_LINES))
