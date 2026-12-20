@@ -10,6 +10,7 @@ const STATUS = {
   near: { label: "Near reference", cls: "bg-ok-bg text-ok" },
   // Neutral, not amber: an unchecked code is missing information, not a warning sign.
   unverified: { label: "Unverified", cls: "bg-paper-2 text-ink-soft ring-1 ring-inset ring-line" },
+  check: { label: "Check units", cls: "bg-warn-bg text-warn ring-1 ring-inset ring-warn/30" },
 };
 
 function StatusBadge({ status }) {
@@ -27,6 +28,8 @@ function StatusBadge({ status }) {
 // stops being ordinary: ~2x is the usual reasonable-charge line, 5x and up is an outlier.
 function rowStatus(li) {
   if (!li.found_in_fee_schedule) return "unverified";
+  // A likely quantity not yet confirmed: its one-unit multiple isn't a verdict yet.
+  if (li.units_hint && !li.units_confirmed) return "check";
   const multiple = li.overcharge_multiple || 0;
   if (multiple >= 5) return "far";
   if (multiple >= 2) return "above";
@@ -82,23 +85,38 @@ function UnitsInput({ li, onUnits, label }) {
 
 // The backend spots a likely Qty right before the amount. It's only a suggestion: the
 // person checks their bill and applies it with one tap.
+const HINT_BUTTON = "font-medium text-brand-700 underline underline-offset-2 hover:text-brand-900";
+
 function UnitsHint({ li, onUnits }) {
-  if (!onUnits || !li.units_hint || (li.units || 1) !== 1 || !li.found_in_fee_schedule) return null;
+  if (!onUnits || !li.units_hint || li.units_confirmed || !li.found_in_fee_schedule) return null;
   return (
-    <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-md bg-warn-bg px-3 py-2 font-sans text-sm text-ink">
-      <span>Your bill may show {li.units_hint} units on this line.</span>
-      <button
-        type="button"
-        onClick={() => onUnits(li.index, li.units_hint)}
-        className="font-medium text-brand-700 underline underline-offset-2 hover:text-brand-900"
-      >
-        Use {li.units_hint} units
-      </button>
+    <div className="mt-2 rounded-md bg-warn-bg px-3 py-2 font-sans text-sm text-ink">
+      <p>
+        Your bill may show {li.units_hint} units on this line. The figures above are for 1 unit until you confirm.
+      </p>
+      <p className="mt-1 flex flex-wrap gap-x-4 gap-y-1">
+        <button type="button" onClick={() => onUnits(li.index, li.units_hint)} className={HINT_BUTTON}>
+          Use {li.units_hint} units
+        </button>
+        <button type="button" onClick={() => onUnits(li.index, 1)} className={HINT_BUTTON}>
+          It's 1 unit
+        </button>
+      </p>
     </div>
   );
 }
 
+function UnverifiedNote({ li }) {
+  if (li.found_in_fee_schedule) return null;
+  return (
+    <p className="mt-2 font-sans text-xs text-ink-soft">
+      Not in the CMS data, so not checked and not in the letter. You can still ask the provider about it.
+    </p>
+  );
+}
+
 const LEGEND = [
+  ["check", "your bill may show several units on this line; confirm them to see its real comparison."],
   ["near", "under 2×. Typical: private insurers pay about 2 to 2.5× Medicare on average."],
   ["above", "2× to 5×. Higher than average; reasonable to ask about."],
   ["far", "5× or more. An outlier worth questioning."],
@@ -133,12 +151,13 @@ const perUnitNote = (li) =>
 
 const multipleText = (li) => (li.overcharge_multiple != null ? `${li.overcharge_multiple.toFixed(2)}×` : null);
 
-function Stat({ label, value, tone = "ink" }) {
+function Stat({ label, value, note, tone = "ink" }) {
   const tones = { ink: "text-ink", flag: "text-flag" };
   return (
     <div>
       <dt className="text-xs font-medium uppercase tracking-wide text-muted">{label}</dt>
       <dd className={`tnums mt-1 font-mono text-2xl font-semibold ${tones[tone]}`}>{value}</dd>
+      {note && <dd className="font-sans text-xs text-muted">{note}</dd>}
     </div>
   );
 }
@@ -146,8 +165,7 @@ function Stat({ label, value, tone = "ink" }) {
 function EmptyState({ onRetry, onManual }) {
   return (
     <div className="rounded-[var(--radius-card)] border border-line bg-paper-2 p-6">
-      <p className="font-semibold text-ink">No billing line items found</p>
-      <p className="mt-1 max-w-prose text-sm text-ink-soft">
+      <p className="max-w-prose text-sm text-ink-soft">
         We couldn't read any lines with both a 5-digit code and a dollar amount. That usually means the photo or page
         wasn't the right one, not that your bill is fine. Things that usually help:
       </p>
@@ -190,6 +208,7 @@ export default function ResultsTable({ lineItems, summary, onRetry, onManual, on
         <Stat
           label="Highest vs. reference"
           value={summary.maxMultiple ? `${summary.maxMultiple.toFixed(2)}×` : "-"}
+          note={summary.maxCode ? `code ${summary.maxCode}` : undefined}
           tone={summary.maxMultiple >= 5 ? "flag" : "ink"}
         />
         <Stat label="Codes we could check" value={`${summary.verifiedCount} / ${summary.total}`} />
@@ -233,6 +252,7 @@ export default function ResultsTable({ lineItems, summary, onRetry, onManual, on
               </div>
             )}
             <UnitsHint li={li} onUnits={onUnits} />
+            <UnverifiedNote li={li} />
           </li>
         ))}
       </ul>
@@ -279,6 +299,7 @@ export default function ResultsTable({ lineItems, summary, onRetry, onManual, on
                 <td className="border-t border-line px-4 py-3">
                   <StatusBadge status={status} />
                   <UnitsHint li={li} onUnits={onUnits} />
+                  <UnverifiedNote li={li} />
                 </td>
               </tr>
             ))}

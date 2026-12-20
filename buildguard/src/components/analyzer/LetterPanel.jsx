@@ -30,6 +30,7 @@ function Field({ label, hint, value, onChange, autoComplete = "off" }) {
 
 export default function LetterPanel({
   canGenerate,
+  pendingUnits = 0,
   sample,
   details,
   onDetail,
@@ -92,6 +93,13 @@ export default function LetterPanel({
       <p className="mt-2 max-w-prose text-sm text-ink-soft">
         This is sample data, so there's no letter to draft. Upload your own itemized bill above and, if any charges
         check out above the CMS reference rate, you can draft a review request here.
+      </p>
+    );
+  } else if (pendingUnits > 0) {
+    intro = (
+      <p className="mt-2 max-w-prose text-sm text-ink-soft">
+        First confirm the units on the {pendingUnits === 1 ? "line" : `${pendingUnits} lines`} marked Check units above
+        (tap "Use … units" or "It's 1 unit"), so the letter compares {pendingUnits === 1 ? "it" : "them"} correctly.
       </p>
     );
   } else if (!canGenerate) {
@@ -160,6 +168,9 @@ export default function LetterPanel({
                 {loading ? "Drafting…" : letter != null ? "Draft again" : "Generate dispute letter"}
               </Button>
               {loading && <p className="mt-2 text-sm text-muted">This usually takes 5 to 15 seconds.</p>}
+              {!loading && letter != null && (
+                <p className="mt-2 text-xs text-muted">Each new draft counts toward your 5 letters an hour.</p>
+              )}
             </div>
           </>
         )}
@@ -198,9 +209,9 @@ export default function LetterPanel({
             </span>
           </div>
           <p className="mt-3 text-xs text-muted print:hidden">
-            You can edit the letter right here. Copy, download, and print use your edited version. Before sending,
-            replace anything in [square brackets] (like the provider's address) and check every code and amount against
-            your bill.
+            You can edit the letter right here. Copy, download, and print use your edited version.
+            {/\[[^\]]+\]/.test(letter) && " Before sending, replace anything in [square brackets] with your details."}{" "}
+            Check every code and amount against your bill.
           </p>
         </div>
       )}

@@ -481,6 +481,17 @@ class TestBuildLetterUserContent:
     def test_a_normal_first_line_is_kept(self):
         assert backend.strip_letterhead("Jane Doe\n123 Main St") == "Jane Doe\n123 Main St"
 
+    def test_letter_is_dated_today_not_with_the_statement_date(self, monkeypatch):
+        class FixedDate(backend.date):
+            @classmethod
+            def today(cls):
+                return cls(2026, 12, 20)
+
+        monkeypatch.setattr(backend, "date", FixedDate)
+        content = backend.build_letter_user_content(self._request(statement_date="November 2, 2026"), self._verified())
+        assert "Letter date: December 20, 2026" in content
+        assert "never date the letter with it" in backend.LETTER_SYSTEM_PROMPT
+
     def test_letter_amounts_have_thousands_separators(self):
         verified = self._verified(charged=1450.0, medicare_rate=110.18, overcharge_amount=1339.82, overcharge_multiple=13.16)
         content = backend.build_letter_user_content(self._request(), verified)

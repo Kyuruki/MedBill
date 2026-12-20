@@ -120,7 +120,7 @@ test("an empty extraction shows guidance instead of a table", async ({ page }) =
   mockApi(page, "analyze", { json: { status: "ok", request_id: "e2e", line_items: [], line_items_found: 0 } });
   await upload(page);
   await page.getByRole("button", { name: "Analyze bill" }).click();
-  await expect(page.getByText("No billing line items found")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "No billing lines found" })).toBeVisible();
   await expect(page.getByRole("table")).toHaveCount(0);
 });
 
@@ -156,7 +156,7 @@ test("a slow first analysis explains the wait", async ({ page }) => {
   await page.getByRole("button", { name: "Analyze bill" }).click();
   await expect(page.getByText("Analyzing your bill…")).toBeVisible();
   await page.clock.runFor(9000);
-  await expect(page.getByText(/can take up to a minute/)).toBeVisible();
+  await expect(page.getByText(/can take up to 2 minutes/)).toBeVisible();
 });
 
 test("a network failure shows a readable message, not the browser's", async ({ page }) => {
@@ -351,9 +351,9 @@ test("opening manual entry after an empty result clears it", async ({ page }) =>
   mockApi(page, "analyze", { json: { status: "ok", request_id: "e2e", line_items: [], line_items_found: 0 } });
   await upload(page);
   await page.getByRole("button", { name: "Analyze bill" }).click();
-  await expect(page.getByText("No billing line items found")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "No billing lines found" })).toBeVisible();
   await page.getByRole("button", { name: "Type the codes in yourself" }).click();
-  await expect(page.getByText("No billing line items found")).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "No billing lines found" })).toHaveCount(0);
   await expect(page.getByText(/Analysis complete/)).toHaveCount(0);
 });
 
@@ -376,6 +376,8 @@ test("a likely quantity is offered, not applied, and one tap applies it", async 
   await expect(page.getByText("Check the units on each line")).toBeVisible();
   const row = page.getByRole("region", { name: /Line items compared/ }).locator("tbody tr", { hasText: "85025" });
   await expect(row).toContainText("11.58×"); // not applied on its own
+  await expect(row).toContainText("Check units"); // and not shown as a verdict
+  await expect(row).not.toContainText("Far above reference");
   await expect(row).toContainText("Your bill may show 3 units on this line.");
   await row.getByRole("button", { name: "Use 3 units" }).click();
   await expect(row.getByLabel("Units for 85025")).toHaveValue("3");
@@ -453,4 +455,44 @@ test("an empty result is headed as such, not 'Your results'", async ({ page }) =
   await upload(page);
   await page.getByRole("button", { name: "Analyze bill" }).click();
   await expect(page.getByRole("heading", { name: "No billing lines found" })).toBeFocused();
+});
+
+test("unconfirmed units hold back the summary and the letter until confirmed", async ({ page }) => {
+  // 85025 reads 20x for 1 unit with a Qty hint of 3, above 70450's 13.61x; the summary must
+  // not crown an unconfirmed line.
+  const items = ANALYZE_OK.line_items.map((li) => (li.code === "85025" ? { ...li, charged: 155.4, overcharge_multiple: 20, units_hint: 3 } : li));
+  mockApi(page, "analyze", { json: { ...ANALYZE_OK, line_items: items } });
+  await upload(page);
+  await page.getByRole("button", { name: "Analyze bill" }).click();
+  await expect(page.getByText(/First confirm the units on the line marked Check units/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Generate dispute letter" })).toHaveCount(0);
+  await expect(page.getByText("code 70450")).toBeVisible();
+
+  const row = page.getByRole("region", { name: /Line items compared/ }).locator("tbody tr", { hasText: "85025" });
+  await row.getByRole("button", { name: "It's 1 unit" }).click();
+  await expect(row).toContainText("Far above reference"); // confirmed at 1 unit
+  await expect(page.getByRole("button", { name: "Generate dispute letter" })).toBeVisible();
+});
+
+test("the bracket tip only appears when the letter has brackets", async ({ page }) => {
+  mockApi(page, "analyze", { json: ANALYZE_OK });
+  mockApi(page, "generate-letter", { json: { status: "ok", letter: "Dear Billing Office,\n\nSincerely,\nJane" } });
+  await upload(page);
+  await page.getByRole("button", { name: "Analyze bill" }).click();
+  await page.getByRole("button", { name: "Generate dispute letter" }).click();
+  await expect(page.getByLabel("Generated dispute letter")).toBeVisible();
+  await expect(page.getByText(/square brackets/)).toHaveCount(0);
+  await page.getByLabel("Generated dispute letter").fill("Dear [Provider Name],");
+  await expect(page.getByText(/replace anything in \[square brackets\]/)).toBeVisible();
+  await expect(page.getByText("Each new draft counts toward your 5 letters an hour.")).toBeVisible();
+});
+
+test("while analyzing, a visible status box explains the wait", async ({ page }) => {
+  await page.clock.install();
+  page.route("**/api/analyze", () => {});
+  await upload(page);
+  await page.getByRole("button", { name: "Analyze bill" }).click();
+  await expect(page.getByText(/usually 5 to 20 seconds, longer if the server has been idle/)).toBeVisible();
+  await page.clock.runFor(9000);
+  await expect(page.getByText(/starting up, which can take up to 2 minutes\. Keep this page open/)).toBeVisible();
 });

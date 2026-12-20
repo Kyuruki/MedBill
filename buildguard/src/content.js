@@ -139,6 +139,10 @@ export const FAQ = [
     a: "Some lines bill several units of the same thing, for example 3 blood tests in one line (look for a Qty or Units column on your bill). MedBill Analyzer can't read quantities from an upload, so each result line has a Units box: set it to the number on your bill and that line is compared with the rate for that many units. If you type codes in yourself, you enter the units there.",
   },
   {
+    q: "Is the comparison fair for a hospital bill?",
+    a: "Only partly, and it tends to make hospital charges look higher. For a service done in a hospital (a CT scan, say), Medicare pays the doctor from the Physician Fee Schedule and pays the hospital a separate facility payment from a schedule MedBill Analyzer doesn't check. The rate shown here is the Physician Fee Schedule's full rate for the service, so it leaves out the hospital's own payment. Treat a hospital line's multiple as an upper bound, and a reason to ask for an itemized explanation rather than a precise measure.",
+  },
+  {
     q: "What if it can't read my bill?",
     a: "Make sure you upload the itemized statement (one line per service, each with a 5-digit code), not the summary page. The PDF from your patient portal reads best; a photo should be flat, well lit and show the whole page. If it still can't read it, choose \"Type the codes in yourself\" and enter each line's code, amount and units.",
   },

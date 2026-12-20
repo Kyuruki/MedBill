@@ -18,7 +18,7 @@ function statuses(lineItems) {
   );
   return [...html.matchAll(/<tr[^>]*>.*?<\/tr>/g)]
     .slice(1) // header row
-    .map((row) => row[0].match(/(Far above reference|Above reference|Near reference|Unverified)/)[1]);
+    .map((row) => row[0].match(/(Far above reference|Above reference|Near reference|Unverified|Check units)/)[1]);
 }
 
 describe("ResultsTable status bands", () => {
@@ -47,7 +47,7 @@ describe("ResultsTable status bands", () => {
 
   it("renders the empty state instead of a table when nothing was extracted", () => {
     const html = renderToStaticMarkup(<ResultsTable lineItems={[]} summary={{}} />);
-    expect(html).toContain("No billing line items found");
+    expect(html).toContain("read any lines with both a 5-digit code");
     expect(html).not.toContain("<table");
   });
 
@@ -121,5 +121,31 @@ describe("ResultsTable status bands", () => {
     );
     const codes = [...html.matchAll(/<th scope="row"[^>]*>(\d{5})<\/th>/g)].map((m) => m[1]);
     expect(codes).toEqual(["22222", "11111"]);
+  });
+
+  it("a line with an unconfirmed quantity is 'Check units', not a verdict", () => {
+    const li = { ...item("85025", 11.58), units_hint: 3 };
+    const html = renderToStaticMarkup(
+      <ResultsTable lineItems={[li]} summary={{ totalCharged: 0, maxMultiple: 0, verifiedCount: 1, total: 1 }} onUnits={() => {}} />,
+    );
+    expect(statuses([li])).toEqual(["Check units"]);
+    expect(html).toContain("Use 3 units");
+    expect(html).toContain("It&#x27;s 1 unit");
+    // Confirmed: back to a normal band, no prompt.
+    expect(statuses([{ ...li, units_confirmed: true }])).toEqual(["Far above reference"]);
+  });
+
+  it("an unverified line says it isn't checked or in the letter", () => {
+    const html = renderToStaticMarkup(
+      <ResultsTable lineItems={[item("99999", 9, false)]} summary={{ totalCharged: 0, maxMultiple: 0, verifiedCount: 0, total: 1 }} />,
+    );
+    expect(html).toContain("not checked and not in the letter");
+  });
+
+  it("the highest multiple names its code", () => {
+    const html = renderToStaticMarkup(
+      <ResultsTable lineItems={[item("70450", 13.16)]} summary={{ totalCharged: 0, maxMultiple: 13.16, maxCode: "70450", verifiedCount: 1, total: 1 }} />,
+    );
+    expect(html).toContain("code 70450");
   });
 });

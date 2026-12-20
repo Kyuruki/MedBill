@@ -36,7 +36,7 @@ const SAMPLE_RESULT = {
 // Re-derive a line's comparison for a units count the user set. Display only: the
 // letter endpoint re-verifies every line server-side from code, charged and units.
 function withUnits(li, units) {
-  const base = { ...li, units, base_multiple: li.overcharge_multiple };
+  const base = { ...li, units, units_confirmed: true, base_multiple: li.overcharge_multiple };
   if (!li.found_in_fee_schedule || li.medicare_rate == null) return base;
   const reference = li.medicare_rate * units;
   return {
@@ -45,6 +45,10 @@ function withUnits(li, units) {
     overcharge_multiple: Math.round((li.charged / reference) * 100) / 100,
   };
 }
+
+// A line where the bill seems to show a quantity the person hasn't confirmed yet. Its
+// multiple is for one unit, so it stays out of the summary and the letter until then.
+const unitsPending = (li) => Boolean(li.units_hint && !li.units_confirmed && li.found_in_fee_schedule);
 
 // Errors we wrote are safe to show; anything else (a TypeError from fetch, a JSON
 // SyntaxError) is browser text the user can't act on.
@@ -102,8 +106,11 @@ export default function Analyzer() {
   );
 
   const summary = useMemo(() => {
-    const overcharged = lineItems.filter((li) => li.found_in_fee_schedule && li.overcharge_amount > 0);
+    const overcharged = lineItems.filter((li) => li.found_in_fee_schedule && li.overcharge_amount > 0 && !unitsPending(li));
+    const top = overcharged.reduce((best, li) => (!best || li.overcharge_multiple > best.overcharge_multiple ? li : best), null);
     return {
+      pendingCount: lineItems.filter(unitsPending).length,
+      maxCode: top?.code ?? null,
       letterCount: overcharged.filter((li) => li.overcharge_multiple >= LETTER_MIN_MULTIPLE).length,
       total: lineItems.length,
       verifiedCount: lineItems.filter((li) => li.found_in_fee_schedule).length,
@@ -244,11 +251,11 @@ export default function Analyzer() {
   let status = "";
   if (analyzing) {
     status = slow
-      ? "Still working. The first analysis after a quiet spell can take up to a minute while the server starts."
-      : "Analyzing your bill… this usually takes 5 to 20 seconds.";
+      ? "Still working. The server was idle and is starting up, which can take up to 2 minutes. Keep this page open."
+      : "Analyzing your bill… usually 5 to 20 seconds, longer if the server has been idle.";
   } else if (lookingUp) {
     status = slow
-      ? "Still working. The first check after a quiet spell can take up to a minute while the server starts."
+      ? "Still working. The server was idle and is starting up, which can take up to 2 minutes. Keep this page open."
       : "Checking your codes…";
   } else if (result && !sample && summary.total === 0) {
     status = "We couldn't find any billing lines in that file.";
@@ -304,7 +311,13 @@ export default function Analyzer() {
 
           {/* Live regions stay rendered (empty:mt-0, not display:none) so screen
               readers announce text inserted into them. */}
-          <div aria-live="polite" className="mt-3 text-sm text-ink-soft empty:mt-0">
+          <div
+            aria-live="polite"
+            className={`mt-3 text-sm empty:mt-0 ${working ? "flex items-center gap-3 rounded-lg border border-brand-100 bg-brand-50 px-4 py-3 font-medium text-ink" : "text-ink-soft"}`}
+          >
+            {working && (
+              <span aria-hidden="true" className="h-4 w-4 shrink-0 animate-spin rounded-full border-2 border-brand-200 border-t-brand-600" />
+            )}
             {status}
           </div>
           <div aria-live="assertive" role="alert" className="mt-3 empty:mt-0">
@@ -361,6 +374,7 @@ export default function Analyzer() {
           {summary.total > 0 && (
             <LetterPanel
               canGenerate={summary.letterCount > 0}
+              pendingUnits={summary.pendingCount}
               sample={sample}
               details={details}
               onDetail={(key, value) => setDetails((d) => ({ ...d, [key]: value }))}
