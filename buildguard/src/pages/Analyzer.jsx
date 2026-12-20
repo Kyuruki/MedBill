@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { Link } from "react-router-dom";
 import { Container, Eyebrow, Callout } from "../components/ui.jsx";
 import UploadPanel from "../components/analyzer/UploadPanel.jsx";
 import ResultsTable from "../components/analyzer/ResultsTable.jsx";
@@ -12,6 +13,8 @@ import { DISCLAIMER, SAMPLE_ROWS } from "../content.js";
 const MAX_UPLOAD_BYTES = 4 * 1024 * 1024;
 const TOO_LARGE_MESSAGE =
   "That file is too large to upload (the limit is 4 MB). Phone photos are often bigger than this: try screenshotting the bill, or scanning it to PDF.";
+const ACCEPTED_TYPES = ["image/png", "image/jpeg", "application/pdf"];
+const WRONG_TYPE_MESSAGE = "That file type isn't supported. Upload a PNG or JPEG photo, or a PDF, of your itemized bill.";
 const NETWORK_MESSAGE = "We couldn't reach the server. Check your connection and try again.";
 // Modal scales to zero, so the first request after a quiet spell waits for a container.
 const SLOW_AFTER_MS = 8000;
@@ -131,6 +134,11 @@ export default function Analyzer() {
   }, [result]);
 
   const working = analyzing || lookingUp;
+  const statusRef = useRef(null);
+  // On a phone the status sits under the button, often below the fold: bring it up.
+  useEffect(() => {
+    if (working) statusRef.current?.scrollIntoView({ block: "nearest" });
+  }, [working]);
   useEffect(() => {
     if (!working) return;
     const t = setTimeout(() => setSlow(true), SLOW_AFTER_MS);
@@ -149,7 +157,10 @@ export default function Analyzer() {
   }
 
   function handleFile(next) {
-    setAnalyzeError(next && next.size > MAX_UPLOAD_BYTES ? TOO_LARGE_MESSAGE : null);
+    let problem = null;
+    if (next && !ACCEPTED_TYPES.includes(next.type)) problem = WRONG_TYPE_MESSAGE;
+    else if (next && next.size > MAX_UPLOAD_BYTES) problem = TOO_LARGE_MESSAGE;
+    setAnalyzeError(problem);
     setFile(next);
     // Results belong to the file they came from; don't leave them under a new name.
     if (next) clearResults();
@@ -164,6 +175,10 @@ export default function Analyzer() {
   }
 
   async function handleAnalyze() {
+    if (file && !ACCEPTED_TYPES.includes(file.type)) {
+      setAnalyzeError(WRONG_TYPE_MESSAGE);
+      return;
+    }
     if (file && file.size > MAX_UPLOAD_BYTES) {
       setAnalyzeError(TOO_LARGE_MESSAGE);
       return;
@@ -189,6 +204,11 @@ export default function Analyzer() {
   function openManual() {
     // An empty result has nothing to keep; leaving it would show under the form.
     if (result && !lineItems.length) clearResults();
+    // Switching to typing: drop the file that didn't work, so its controls don't linger.
+    if (!lineItems.length) {
+      setFile(null);
+      setAnalyzeError(null);
+    }
     setManualOpen(true);
     // Wait for the form to render, then put the cursor in its first field.
     requestAnimationFrame(() => {
@@ -312,6 +332,7 @@ export default function Analyzer() {
           {/* Live regions stay rendered (empty:mt-0, not display:none) so screen
               readers announce text inserted into them. */}
           <div
+            ref={statusRef}
             aria-live="polite"
             className={`mt-3 text-sm empty:mt-0 ${working ? "flex items-center gap-3 rounded-lg border border-brand-100 bg-brand-50 px-4 py-3 font-medium text-ink" : "text-ink-soft"}`}
           >
@@ -343,14 +364,17 @@ export default function Analyzer() {
             )}
             {source === "manual" && (
               <p className="mt-2 max-w-prose text-sm text-ink-soft">
-                Checked using the codes and amounts you typed in. Medicare rates are a benchmark, not what you owe.
+                Checked using the codes and amounts you typed in. Medicare rates are a benchmark, not what you owe. On a
+                hospital bill, Medicare also pays the hospital separately, so these multiples can read high (
+                <Link to="/faq" className={LINK}>why</Link>).
               </p>
             )}
             {source === "scan" && summary.total > 0 && (
               <>
                 <p className="mt-2 max-w-prose text-sm text-ink-soft">
                   Codes and amounts were read automatically, so check them against your bill. Medicare rates are a
-                  benchmark, not what you owe.
+                  benchmark, not what you owe. On a hospital bill, Medicare also pays the hospital separately, so these
+                  multiples can read high (<Link to="/faq" className={LINK}>why</Link>).
                 </p>
                 <Callout tone="warn" title="Check the units on each line" className="mt-3 max-w-2xl">
                   We can't reliably read quantities. If your bill shows more than 1 for a line (often in a Qty or Units
@@ -373,8 +397,11 @@ export default function Analyzer() {
           </div>
           {summary.total > 0 && (
             <LetterPanel
+              // New result, fresh panel: the units tick belongs to the lines it was given for.
+              key={result.request_id || source}
               canGenerate={summary.letterCount > 0}
               pendingUnits={summary.pendingCount}
+              source={source}
               sample={sample}
               details={details}
               onDetail={(key, value) => setDetails((d) => ({ ...d, [key]: value }))}

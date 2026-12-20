@@ -25,6 +25,15 @@ function mockApi(page, route, { status = 200, json, body, contentType } = {}) {
   return requests;
 }
 
+// Uploaded bills ask the person to confirm units before drafting; typed-in ones don't.
+async function draftLetter(page) {
+  const button = page.getByRole("button", { name: "Generate dispute letter" });
+  await button.waitFor(); // the form renders after the results
+  const tick = page.getByLabel(/I checked each line's Units/);
+  if (await tick.count()) await tick.check();
+  await button.click();
+}
+
 async function upload(page, file = BILL) {
   await page.goto("/analyze");
   await page.locator('input[type="file"]').setInputFiles(file);
@@ -62,7 +71,7 @@ test("upload -> results -> dispute letter, end to end", async ({ page }) => {
   await page.getByLabel("Your name").fill("Jane Doe");
   await page.getByLabel("Account number").fill("A-1234");
   await page.getByLabel("Statement date").fill("March 4, 2026");
-  await page.getByRole("button", { name: "Generate dispute letter" }).click();
+  await draftLetter(page);
 
   const letter = page.getByLabel("Generated dispute letter");
   await expect(letter).toHaveValue(/I am writing to request a review\./);
@@ -204,7 +213,7 @@ test("printing with a letter on screen prints only the full letter", async ({ pa
   mockApi(page, "generate-letter", { json: { status: "ok", letter: long } });
   await upload(page);
   await page.getByRole("button", { name: "Analyze bill" }).click();
-  await page.getByRole("button", { name: "Generate dispute letter" }).click();
+  await draftLetter(page);
   await expect(page.getByLabel("Generated dispute letter")).toBeVisible();
   await page.emulateMedia({ media: "print" });
   await expect(page.getByLabel("Generated dispute letter")).toBeHidden(); // the clipped textarea
@@ -223,7 +232,7 @@ for (const [label, viewport] of [["desktop", { width: 1280, height: 800 }], ["ph
     mockApi(page, "generate-letter", { json: { status: "ok", letter: "Dear Billing Office,\n\nPlease review." } });
     await upload(page);
     await page.getByRole("button", { name: "Analyze bill" }).click();
-    await page.getByRole("button", { name: "Generate dispute letter" }).click();
+    await draftLetter(page);
     await expect(page.getByLabel("Generated dispute letter")).toBeVisible();
     const { violations } = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
     expect(violations.map((v) => `${v.id}: ${v.help}`)).toEqual([]);
@@ -286,7 +295,7 @@ test("manual entry: validates, sends code/amount/units, shows units, and marks t
   await expect(row.getByLabel("Units for 85025")).toHaveValue("3");
   await expect(row).toContainText("$23.31"); // 3 x $7.77, the reference for the whole line
 
-  await page.getByRole("button", { name: "Generate dispute letter" }).click();
+  await draftLetter(page);
   await expect(page.getByLabel("Generated dispute letter")).toBeVisible();
   const sent = letterCalls[0].postDataJSON();
   expect(sent.source).toBe("manual");
@@ -328,7 +337,7 @@ test("setting Units on an uploaded line re-compares it, and the letter sends the
   await expect(row).toContainText("$182.00"); // reference for 2 units
   await expect(row).toContainText("2 × $91.00");
 
-  await page.getByRole("button", { name: "Generate dispute letter" }).click();
+  await draftLetter(page);
   await expect(page.getByLabel("Generated dispute letter")).toBeVisible();
   const sent = letterCalls[0].postDataJSON();
   expect(sent.line_items.find((li) => li.code === "99213").units).toBe(2);
@@ -363,7 +372,7 @@ test("Copy confirms on the button itself", async ({ page, context }) => {
   mockApi(page, "generate-letter", { json: { status: "ok", letter: "Dear Billing Office," } });
   await upload(page);
   await page.getByRole("button", { name: "Analyze bill" }).click();
-  await page.getByRole("button", { name: "Generate dispute letter" }).click();
+  await draftLetter(page);
   await page.getByRole("button", { name: "Copy", exact: true }).click();
   await expect(page.getByRole("button", { name: "Copied ✓" })).toBeVisible();
 });
@@ -408,7 +417,7 @@ test("Draft again is secondary and asks before replacing an edited letter", asyn
   const letterCalls = mockApi(page, "generate-letter", { json: { status: "ok", letter: "Dear Billing Office," } });
   await upload(page);
   await page.getByRole("button", { name: "Analyze bill" }).click();
-  await page.getByRole("button", { name: "Generate dispute letter" }).click();
+  await draftLetter(page);
   await expect(page.getByLabel("Generated dispute letter")).toBeVisible();
 
   // Unedited: redrafts straight away, no question asked.
@@ -446,7 +455,7 @@ test("a rate-limit message says how long to wait", async ({ page }) => {
   );
   await upload(page);
   await page.getByRole("button", { name: "Analyze bill" }).click();
-  await page.getByRole("button", { name: "Generate dispute letter" }).click();
+  await draftLetter(page);
   await expect(page.getByRole("alert").filter({ hasText: "limit" })).toContainText("You can try again in about 19 minutes.");
 });
 
@@ -479,7 +488,7 @@ test("the bracket tip only appears when the letter has brackets", async ({ page 
   mockApi(page, "generate-letter", { json: { status: "ok", letter: "Dear Billing Office,\n\nSincerely,\nJane" } });
   await upload(page);
   await page.getByRole("button", { name: "Analyze bill" }).click();
-  await page.getByRole("button", { name: "Generate dispute letter" }).click();
+  await draftLetter(page);
   await expect(page.getByLabel("Generated dispute letter")).toBeVisible();
   await expect(page.getByText(/square brackets/)).toHaveCount(0);
   await page.getByLabel("Generated dispute letter").fill("Dear [Provider Name],");
@@ -495,4 +504,34 @@ test("while analyzing, a visible status box explains the wait", async ({ page })
   await expect(page.getByText(/usually 5 to 20 seconds, longer if the server has been idle/)).toBeVisible();
   await page.clock.runFor(9000);
   await expect(page.getByText(/starting up, which can take up to 2 minutes\. Keep this page open/)).toBeVisible();
+});
+
+test("an uploaded bill's letter waits until the units are confirmed as checked", async ({ page }) => {
+  mockApi(page, "analyze", { json: ANALYZE_OK });
+  const letterCalls = mockApi(page, "generate-letter", { json: { status: "ok", letter: "Dear Billing Office," } });
+  await upload(page);
+  await page.getByRole("button", { name: "Analyze bill" }).click();
+  const button = page.getByRole("button", { name: "Generate dispute letter" });
+  await expect(button).toBeDisabled();
+  await page.getByLabel(/I checked each line's Units/).check();
+  await expect(button).toBeEnabled();
+  await button.click();
+  await expect(page.getByLabel("Generated dispute letter")).toBeVisible();
+  expect(letterCalls).toHaveLength(1);
+});
+
+test("files that aren't PNG, JPEG or PDF are refused before upload", async ({ page }) => {
+  const calls = mockApi(page, "analyze", { json: ANALYZE_OK });
+  await upload(page, { name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("hello") });
+  await expect(page.getByRole("alert")).toContainText("That file type isn't supported");
+  await page.getByRole("button", { name: "Analyze bill" }).click();
+  expect(calls).toHaveLength(0);
+});
+
+test("switching to typed-in codes after an empty result drops the failed file", async ({ page }) => {
+  mockApi(page, "analyze", { json: { status: "ok", request_id: "e2e", line_items: [], line_items_found: 0 } });
+  await upload(page);
+  await page.getByRole("button", { name: "Analyze bill" }).click();
+  await page.getByRole("button", { name: "Type the codes in instead" }).click();
+  await expect(page.getByText(/Selected:/)).toHaveCount(0);
 });

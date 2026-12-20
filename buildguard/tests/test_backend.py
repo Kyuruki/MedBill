@@ -260,6 +260,8 @@ class TestUnitsHint:
     @pytest.mark.parametrize("line, hint", [
         ("11/01/2026 85025 Complete blood count 3 $90.00", 3),
         ("85025 CBC 12 90.00", 12),
+        ("| 11/01/2026 | 85025 | Complete blood count | 3 | $90.00 |", 3),  # OCR'd table borders
+        ("85025 Complete blood count |3| $90.00", 3),
         ("11/01/2026 70450 CT head without contrast 1 $1,450.00", None),  # 1 is no hint
         ("99213 Office visit $250.00", None),                              # no qty column
         ("80053 Vitamin B12 $30.00", None),                                # digits glued to a word
@@ -441,10 +443,13 @@ class TestBuildLetterUserContent:
         scan = backend.build_letter_user_content(self._request(), self._verified())
         manual = backend.build_letter_user_content(self._request(source="manual"), self._verified())
         assert "read automatically from a scanned copy" in scan
-        assert "typed in by the patient" in manual and "scanned" not in manual
+        assert "copied by hand" in manual and "scanned" not in manual
 
     def test_no_letter_message_names_the_bar(self):
         assert "2x or more" in backend.NO_LETTER_MESSAGE
+
+    def test_letter_prompt_doesnt_demand_the_medicare_price(self):
+        assert "not a price the patient is entitled to" in backend.LETTER_SYSTEM_PROMPT
 
     def test_letter_prompt_keeps_charges_factual(self):
         # The UI calls 2-2.5x typical-ish; the letter must not label a 2.5x charge "significantly higher".

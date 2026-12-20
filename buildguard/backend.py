@@ -128,7 +128,8 @@ ZIP_AFTER_STATE = re.compile(r"\b[A-Za-z]{2}\.?\s+(\d{5})(?:-\d{4})?\b")
 # A small whole number standing alone right before the first amount, after the code:
 # "85025 Complete blood count 3 $90.00". It is usually the Qty column, but a description
 # can end in a number too, so it is only ever offered to the user as a hint, never applied.
-QTY_BEFORE_AMOUNT = re.compile(r"(?:^|\s)(\d{1,3})\s*$")
+# Table borders survive OCR as "|", so they count as separators.
+QTY_BEFORE_AMOUNT = re.compile(r"(?:^|[\s|])(\d{1,3})[\s|]*$")
 
 
 # ---------------------------------------------------------------------------
@@ -494,8 +495,8 @@ Rules for the letter you produce:
 - Write in the first person, as the patient addressing their own bill, NOT as a representative, advocate, or third party writing "on behalf of" anyone.
 - State that the patient is requesting a review of the listed charges.
 - For each code, cite the amount billed and the CMS Medicare reference rate as a benchmark (a reasonable reference point, not a legal entitlement to that exact rate).
-- Politely request an itemized justification or an adjustment for the listed charges. Describe each one factually by its billed amount, reference rate and multiple; do not call the charges excessive, unreasonable, inflated or significantly higher.
-- Early in the letter, say where the codes and amounts came from, as the Source line in the data states: if they were read automatically from a scanned copy of the bill, say so plainly and ask the provider to correct any that were misread; if the patient typed them in from the bill, ask the provider to correct any that do not match their records.
+- Politely request an itemized justification or an adjustment for the listed charges. Do not ask the provider to match, align with or reduce to the Medicare rate: it is a benchmark for comparison, not a price the patient is entitled to. Describe each one factually by its billed amount, reference rate and multiple; do not call the charges excessive, unreasonable, inflated or significantly higher.
+- Early in the letter, say where the codes and amounts came from, as the Source line in the data states: if they were read automatically from a scanned copy of the bill, say so plainly and ask the provider to correct any that were misread; if the patient copied them by hand from the bill, ask the provider to correct any that do not match their records, without describing how they were entered.
 - When an item covers more than one unit, cite the number of units and compare the billed amount with the reference rate for that many units.
 - Include a sentence stating that this letter is a request for review and is not an acknowledgment of the debt or of any amount owed.
 - Avoid accusatory language (no "fraud" or "illegal"); frame it as a request for clarification/review.
@@ -518,7 +519,7 @@ def letter_date() -> str:
 
 SOURCE_LABELS = {
     "scan": "codes and amounts were read automatically from a scanned copy of the bill",
-    "manual": "codes and amounts were typed in by the patient from the bill",
+    "manual": "codes and amounts were copied by hand from the bill by the patient",
 }
 
 NO_LETTER_MESSAGE = (

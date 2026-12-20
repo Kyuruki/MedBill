@@ -31,6 +31,7 @@ function Field({ label, hint, value, onChange, autoComplete = "off" }) {
 export default function LetterPanel({
   canGenerate,
   pendingUnits = 0,
+  source,
   sample,
   details,
   onDetail,
@@ -45,6 +46,10 @@ export default function LetterPanel({
   const original = useRef(null); // the letter as drafted, to tell whether it was edited
   const flashTimer = useRef(null);
   const [copyMsg, setCopyMsg] = useState("");
+  // Uploads can't read quantities, so a scan's letter waits for this tick.
+  const [unitsChecked, setUnitsChecked] = useState(false);
+  const needsUnitsCheck = source === "scan" && !unitsChecked;
+  const checkId = useId();
 
   // Focus the letter when one arrives (not on every keystroke while editing it), so
   // keyboard/AT users land on it.
@@ -146,6 +151,22 @@ export default function LetterPanel({
               one network.
             </p>
 
+            {source === "scan" && (
+              <div className="mt-4 flex items-start gap-3 rounded-lg border border-warn/30 bg-warn-bg px-4 py-3 text-sm text-ink">
+                <input
+                  id={checkId}
+                  type="checkbox"
+                  checked={unitsChecked}
+                  onChange={(e) => setUnitsChecked(e.target.checked)}
+                  className="mt-0.5 h-5 w-5 shrink-0 accent-brand-600"
+                />
+                <label htmlFor={checkId}>
+                  I checked each line's <strong className="font-semibold">Units</strong> against my bill (we can't read
+                  quantities, so a multi-unit line compared as 1 unit looks higher than it is).
+                </label>
+              </div>
+            )}
+
             <div className="mt-4">
               <Button
                 type="button"
@@ -162,7 +183,7 @@ export default function LetterPanel({
                     return;
                   onGenerate();
                 }}
-                disabled={loading}
+                disabled={loading || needsUnitsCheck}
                 aria-busy={loading}
               >
                 {loading ? "Drafting…" : letter != null ? "Draft again" : "Generate dispute letter"}
@@ -183,19 +204,7 @@ export default function LetterPanel({
 
       {letter != null && (
         <div className="mt-6 print:mt-0">
-          <textarea
-            ref={letterRef}
-            aria-label="Generated dispute letter"
-            value={letter}
-            onChange={(e) => onLetterChange(e.target.value)}
-            spellCheck
-            rows={18}
-            className="block min-h-[20rem] w-full resize-y rounded-[var(--radius-card)] border border-line bg-paper-2 p-6 text-[0.95rem] leading-relaxed text-ink [field-sizing:content] focus-visible:border-brand-500 print:hidden"
-          />
-          {/* A textarea prints clipped to its box, so print a plain copy instead. */}
-          <div className="hidden whitespace-pre-wrap text-[11pt] leading-relaxed text-black print:block">{letter}</div>
-
-          <div className="mt-3 flex flex-wrap items-center gap-3 print:hidden">
+          <div className="mb-3 flex flex-wrap items-center gap-3 print:hidden">
             <Button type="button" variant="secondary" onClick={copy}>
               {copyMsg.startsWith("Copied") ? "Copied ✓" : "Copy"}
             </Button>
@@ -208,6 +217,18 @@ export default function LetterPanel({
               {copyMsg}
             </span>
           </div>
+          <textarea
+            ref={letterRef}
+            aria-label="Generated dispute letter"
+            value={letter}
+            onChange={(e) => onLetterChange(e.target.value)}
+            spellCheck
+            rows={18}
+            className="block max-h-[70vh] min-h-[20rem] w-full resize-y rounded-[var(--radius-card)] border border-line bg-paper-2 p-6 text-[0.95rem] leading-relaxed text-ink [field-sizing:content] focus-visible:border-brand-500 print:hidden"
+          />
+          {/* A textarea prints clipped to its box, so print a plain copy instead. */}
+          <div className="hidden whitespace-pre-wrap text-[11pt] leading-relaxed text-black print:block">{letter}</div>
+
           <p className="mt-3 text-xs text-muted print:hidden">
             You can edit the letter right here. Copy, download, and print use your edited version.
             {/\[[^\]]+\]/.test(letter) && " Before sending, replace anything in [square brackets] with your details."}{" "}
