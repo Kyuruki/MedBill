@@ -427,6 +427,26 @@ class TestBuildLetterUserContent:
     def test_no_letter_message_names_the_bar(self):
         assert "2x or more" in backend.NO_LETTER_MESSAGE
 
+    def test_letter_prompt_forbids_a_letterhead(self):
+        assert "letterhead" in backend.LETTER_SYSTEM_PROMPT.lower()
+
+    @pytest.mark.parametrize("top", [
+        "[Letterhead or Patient Contact Information]",
+        "[Your Address]",
+        "  [Sender contact details]  ",
+        "[Patient Name]\n[Patient Address]",
+    ])
+    def test_letterhead_placeholders_are_stripped_from_the_top(self, top):
+        letter = f"{top}\n\nDecember 1, 2026\n\nDear Billing Department,"
+        assert backend.strip_letterhead(letter) == "December 1, 2026\n\nDear Billing Department,"
+
+    def test_placeholders_below_the_top_are_kept(self):
+        letter = "December 1, 2026\n\nDear Billing,\n\nSincerely,\n[Patient Name]\n[Your Address]"
+        assert backend.strip_letterhead(letter) == letter
+
+    def test_a_normal_first_line_is_kept(self):
+        assert backend.strip_letterhead("Jane Doe\n123 Main St") == "Jane Doe\n123 Main St"
+
     def test_letter_prompt_bans_em_dashes(self):
         assert "em dash" in backend.LETTER_SYSTEM_PROMPT.lower()
         assert "—" not in backend.LETTER_SYSTEM_PROMPT
