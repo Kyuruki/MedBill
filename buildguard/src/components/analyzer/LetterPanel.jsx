@@ -93,8 +93,9 @@ export default function LetterPanel({
   } else if (!canGenerate) {
     intro = (
       <p className="mt-2 text-sm text-ink-soft">
-        None of the codes we could check came out above the CMS reference rate, so there's nothing here for a letter to
-        argue. That isn't a verdict on the bill as a whole: anything marked Unverified wasn't checked at all.
+        None of the charges we could check are 2× or more of the CMS reference rate, which is where we start drafting a
+        letter: commercial prices commonly run around twice Medicare, so a smaller gap isn't much of an argument. That
+        isn't a verdict on the bill as a whole: anything marked Unverified wasn't checked at all.
       </p>
     );
   }
@@ -110,7 +111,7 @@ export default function LetterPanel({
           <>
             <p className="mt-2 max-w-prose text-sm text-ink-soft">
               Fill in what you have, or leave fields blank and the letter uses placeholders you can edit afterwards. The
-              letter only argues charges we verified against CMS data.
+              letter only argues charges we verified at 2× or more of the CMS reference rate.
             </p>
 
             <div className="mt-5 grid gap-4 sm:grid-cols-2">

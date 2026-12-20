@@ -1,7 +1,6 @@
-import { originAllowed, modalHeaders, MODAL_LETTER_URL } from "../lib/proxy.js";
+import { originAllowed, modalHeaders, lineItemsFrom, MODAL_LETTER_URL } from "../lib/proxy.js";
 import { rateLimit, clientIp } from "../lib/ratelimit.js";
 
-const MAX_LINE_ITEMS = 50;
 const LETTER_RULES = [{ name: "hour", limit: 5, windowMs: 3_600_000 }];
 
 function strOrNull(v) {
@@ -24,23 +23,17 @@ export default async function handler(req, res) {
   }
 
   const body = req.body;
-  if (!body || typeof body !== "object" || !Array.isArray(body.line_items)) {
-    return res.status(400).json({ detail: "Invalid request body." });
-  }
-  if (body.line_items.length === 0 || body.line_items.length > MAX_LINE_ITEMS) {
-    return res.status(400).json({ detail: "Request must include between 1 and 50 line items." });
-  }
+  const { items, error } = lineItemsFrom(body);
+  if (error) return res.status(400).json({ detail: error });
 
   // Whitelist only the fields the backend accepts; the backend re-verifies rates.
   const payload = {
-    line_items: body.line_items.map((li) => ({
-      code: String(li?.code ?? ""),
-      charged: Number(li?.charged ?? 0),
-    })),
+    line_items: items,
     patient_name: strOrNull(body.patient_name),
     provider_name: strOrNull(body.provider_name),
     account_no: strOrNull(body.account_no),
     statement_date: strOrNull(body.statement_date),
+    source: body.source === "manual" ? "manual" : "scan",
   };
 
   try {

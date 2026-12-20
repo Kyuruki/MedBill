@@ -39,6 +39,10 @@ function sortForDisplay(lineItems) {
   return [...lineItems].sort((a, b) => key(b) - key(a));
 }
 
+// The reference for a line is the per-unit rate times its units.
+const referenceText = (li) => (li.medicare_rate != null ? money(li.medicare_rate * (li.units || 1)) : "-");
+const unitsText = (li) => (li.units > 1 ? `${li.units} units` : null);
+
 const multipleText = (li) => (li.overcharge_multiple != null ? `${li.overcharge_multiple.toFixed(2)}×` : null);
 
 function Stat({ label, value, tone = "ink" }) {
@@ -51,7 +55,7 @@ function Stat({ label, value, tone = "ink" }) {
   );
 }
 
-function EmptyState({ onRetry }) {
+function EmptyState({ onRetry, onManual }) {
   return (
     <div className="rounded-[var(--radius-card)] border border-line bg-paper-2 p-6">
       <p className="font-semibold text-ink">No billing line items found</p>
@@ -65,17 +69,24 @@ function EmptyState({ onRetry }) {
         <li>If you photograph it: flat, well lit, the whole page in frame, no glare.</li>
         <li>Dental bills aren't supported: their D-codes have no CMS reference rate.</li>
       </ul>
-      {onRetry && (
-        <Button type="button" variant="secondary" className="mt-5" onClick={onRetry}>
-          Try another file
-        </Button>
-      )}
+      <div className="mt-5 flex flex-wrap gap-3">
+        {onRetry && (
+          <Button type="button" variant="secondary" onClick={onRetry}>
+            Try another file
+          </Button>
+        )}
+        {onManual && (
+          <Button type="button" variant="secondary" onClick={onManual}>
+            Type the codes in instead
+          </Button>
+        )}
+      </div>
     </div>
   );
 }
 
-export default function ResultsTable({ lineItems, summary, onRetry }) {
-  if (!lineItems.length) return <EmptyState onRetry={onRetry} />;
+export default function ResultsTable({ lineItems, summary, onRetry, onManual }) {
+  if (!lineItems.length) return <EmptyState onRetry={onRetry} onManual={onManual} />;
 
   const rows = sortForDisplay(lineItems).map((li) => ({ li, status: rowStatus(li) }));
 
@@ -100,7 +111,10 @@ export default function ResultsTable({ lineItems, summary, onRetry }) {
             className={`rounded-[var(--radius-card)] border p-4 ${status === "far" ? "border-flag/30 bg-flag-bg/40" : "border-line"}`}
           >
             <div className="flex items-center justify-between gap-3">
-              <span className="font-mono text-base font-semibold text-ink">{li.code}</span>
+              <span className="font-mono text-base font-semibold text-ink">
+                {li.code}
+                {unitsText(li) && <span className="ml-2 font-sans text-xs font-normal text-muted">{unitsText(li)}</span>}
+              </span>
               <StatusBadge status={status} />
             </div>
             <dl className="tnums mt-3 grid grid-cols-3 gap-2 font-mono text-sm">
@@ -110,7 +124,7 @@ export default function ResultsTable({ lineItems, summary, onRetry }) {
               </div>
               <div>
                 <dt className="font-sans text-xs text-muted">Medicare</dt>
-                <dd className="text-ink-soft">{li.medicare_rate != null ? money(li.medicare_rate) : "-"}</dd>
+                <dd className="text-ink-soft">{referenceText(li)}</dd>
               </div>
               <div>
                 <dt className="font-sans text-xs text-muted">vs. reference</dt>
@@ -145,11 +159,12 @@ export default function ResultsTable({ lineItems, summary, onRetry }) {
           <tbody className="tnums font-mono text-sm">
             {rows.map(({ li, status }, i) => (
               <tr key={i} className={status === "far" ? "bg-flag-bg/40" : ""}>
-                <th scope="row" className="border-t border-line px-4 py-3 font-semibold text-ink">{li.code}</th>
+                <th scope="row" className="border-t border-line px-4 py-3 font-semibold text-ink">
+                  {li.code}
+                  {unitsText(li) && <span className="ml-2 font-sans text-xs font-normal text-muted">{unitsText(li)}</span>}
+                </th>
                 <td className="border-t border-line px-4 py-3 text-right text-ink">{money(li.charged)}</td>
-                <td className="border-t border-line px-4 py-3 text-right text-ink-soft">
-                  {li.medicare_rate != null ? money(li.medicare_rate) : "-"}
-                </td>
+                <td className="border-t border-line px-4 py-3 text-right text-ink-soft">{referenceText(li)}</td>
                 <td className="border-t border-line px-4 py-3 text-right">
                   {multipleText(li) ? (
                     <span className={status === "far" ? "font-semibold text-flag" : "text-ink"}>{multipleText(li)}</span>

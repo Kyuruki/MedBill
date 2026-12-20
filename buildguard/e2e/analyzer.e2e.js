@@ -109,7 +109,7 @@ test("no verified overcharge means no letter button", async ({ page }) => {
   mockApi(page, "analyze", { json: { ...ANALYZE_OK, line_items: [ANALYZE_OK.line_items[3]], line_items_found: 1 } });
   await upload(page);
   await page.getByRole("button", { name: "Analyze bill" }).click();
-  await expect(page.getByText(/nothing here for a letter to\s+argue/)).toBeVisible();
+  await expect(page.getByText(/2× or more of the CMS reference rate, which is where we start/)).toBeVisible();
   await expect(page.getByRole("button", { name: "Generate dispute letter" })).toHaveCount(0);
 });
 
@@ -226,3 +226,84 @@ for (const [label, viewport] of [["desktop", { width: 1280, height: 800 }], ["ph
     expect(violations.map((v) => `${v.id}: ${v.help}`)).toEqual([]);
   });
 }
+
+test("charges above Medicare but under 2x get no letter button", async ({ page }) => {
+  // 85025 at 1.54x is "Near reference": above Medicare, below the letter bar.
+  mockApi(page, "analyze", { json: { ...ANALYZE_OK, line_items: [ANALYZE_OK.line_items[2]], line_items_found: 1 } });
+  await upload(page);
+  await page.getByRole("button", { name: "Analyze bill" }).click();
+  await expect(page.getByText(/where we start drafting a\s+letter/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Generate dispute letter" })).toHaveCount(0);
+});
+
+test("manual entry: validates, sends code/amount/units, shows units, and marks the letter as typed in", async ({ page }) => {
+  const lookupCalls = mockApi(page, "lookup", {
+    json: {
+      status: "ok",
+      request_id: "e2e",
+      line_items_found: 2,
+      line_items: [
+        { code: "85025", charged: 90, units: 3, found_in_fee_schedule: true, rate_source: "clinical_lab_fee_schedule", medicare_rate: 7.77, overcharge_amount: 66.69, overcharge_multiple: 3.86 },
+        { code: "70450", charged: 1450, units: 1, found_in_fee_schedule: true, rate_source: "physician_fee_schedule", medicare_rate: 106.55, overcharge_amount: 1343.45, overcharge_multiple: 13.61 },
+      ],
+    },
+  });
+  const letterCalls = mockApi(page, "generate-letter", { json: { status: "ok", letter: "Dear Billing Office," } });
+  await page.goto("/analyze");
+  await page.getByRole("button", { name: "Type the codes in yourself" }).click();
+  await expect(page.getByLabel("Code")).toBeFocused();
+
+  // Bad input is caught in the browser, focus goes to the first bad field, nothing is sent.
+  await page.getByLabel("Code").fill("9921");
+  await page.getByRole("button", { name: "Check these codes" }).click();
+  await expect(page.getByLabel("Code")).toBeFocused();
+  await expect(page.getByLabel("Code")).toHaveAttribute("aria-invalid", "true");
+  await expect(page.getByText("Enter the 5-digit code")).toBeVisible();
+  await expect(page.getByText("Enter the amount charged")).toBeVisible();
+  expect(lookupCalls).toHaveLength(0);
+
+  await page.getByLabel("Code").fill("85025");
+  await page.getByLabel("Amount charged").fill("$90.00");
+  await page.getByLabel("Units").fill("3");
+  await page.getByRole("button", { name: "Add another line" }).click();
+  await expect(page.getByLabel("Code (line 2)")).toBeFocused();
+  await page.getByLabel("Code (line 2)").fill("70450");
+  await page.getByLabel("Amount charged").nth(1).fill("1,450");
+  await page.getByRole("button", { name: "Check these codes" }).click();
+
+  await expect(page.getByRole("heading", { name: "Your results" })).toBeFocused();
+  expect(lookupCalls[0].postDataJSON()).toEqual({
+    line_items: [
+      { code: "85025", charged: 90, units: 3 },
+      { code: "70450", charged: 1450, units: 1 },
+    ],
+  });
+  await expect(page.getByText("Checked using the codes and amounts you typed in.")).toBeVisible();
+  const row = page.getByRole("region", { name: /Line items compared/ }).locator("tbody tr", { hasText: "85025" });
+  await expect(row).toContainText("3 units");
+  await expect(row).toContainText("$23.31"); // 3 x $7.77, the reference for the whole line
+
+  await page.getByRole("button", { name: "Generate dispute letter" }).click();
+  await expect(page.getByLabel("Generated dispute letter")).toBeVisible();
+  const sent = letterCalls[0].postDataJSON();
+  expect(sent.source).toBe("manual");
+  expect(sent.line_items[0]).toMatchObject({ code: "85025", charged: 90, units: 3 });
+});
+
+test("scanned results point to manual entry for multi-unit lines, and the empty state offers it", async ({ page }) => {
+  mockApi(page, "analyze", { json: { status: "ok", request_id: "e2e", line_items: [], line_items_found: 0 } });
+  await upload(page);
+  await page.getByRole("button", { name: "Analyze bill" }).click();
+  await page.getByRole("button", { name: "Type the codes in instead" }).click();
+  await expect(page.getByLabel("Code")).toBeFocused();
+});
+
+test("the manual entry form with errors showing has no WCAG 2.1 AA violations", async ({ page }) => {
+  await page.goto("/analyze");
+  await page.getByRole("button", { name: "Type the codes in yourself" }).click();
+  await page.getByRole("button", { name: "Add another line" }).click();
+  await page.getByRole("button", { name: "Check these codes" }).click();
+  await expect(page.getByText("Enter the 5-digit code").first()).toBeVisible();
+  const { violations } = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
+  expect(violations.map((v) => `${v.id}: ${v.help}`)).toEqual([]);
+});

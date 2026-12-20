@@ -55,3 +55,26 @@ export const MODAL_ANALYZE_URL =
   process.env.MODAL_ANALYZE_URL || "https://kyuruki--billguard-analyze.modal.run";
 export const MODAL_LETTER_URL =
   process.env.MODAL_LETTER_URL || "https://kyuruki--billguard-generate-letter.modal.run";
+export const MODAL_LOOKUP_URL =
+  process.env.MODAL_LOOKUP_URL || "https://kyuruki--billguard-lookup.modal.run";
+
+export const MAX_LINE_ITEMS = 50;
+
+// Whitelist a JSON body's line items down to what the backend trusts: code, charged,
+// and units when given. Client-supplied rates never pass. The backend validates the
+// values themselves; this only shapes the request and bounds its size.
+export function lineItemsFrom(body) {
+  if (!body || typeof body !== "object" || !Array.isArray(body.line_items)) {
+    return { error: "Invalid request body." };
+  }
+  if (body.line_items.length === 0 || body.line_items.length > MAX_LINE_ITEMS) {
+    return { error: `Request must include between 1 and ${MAX_LINE_ITEMS} line items.` };
+  }
+  return {
+    items: body.line_items.map((li) => ({
+      code: String(li?.code ?? ""),
+      charged: Number(li?.charged ?? 0),
+      ...(li?.units != null && { units: Number(li.units) }),
+    })),
+  };
+}

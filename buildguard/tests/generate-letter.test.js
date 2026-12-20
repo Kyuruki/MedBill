@@ -109,6 +109,7 @@ describe("POST /api/generate-letter", () => {
       "line_items",
       "patient_name",
       "provider_name",
+      "source",
       "statement_date",
     ]);
     // Client-supplied rates and unknown fields never reach the backend.
@@ -116,6 +117,15 @@ describe("POST /api/generate-letter", () => {
     expect(payload.patient_name).toHaveLength(200);
     expect(payload.account_no).toBeNull();
     expect(payload.statement_date).toBe("2026-01-01");
+    expect(payload.source).toBe("scan"); // anything but "manual" is a scan
+  });
+
+  it("forwards units and a manual source", async () => {
+    const res = fakeRes();
+    await handler(fakeReq({ line_items: [{ code: "85025", charged: 36, units: 3 }], source: "manual" }), res);
+    const payload = JSON.parse(fetch.mock.calls[0][1].body);
+    expect(payload.line_items[0]).toEqual({ code: "85025", charged: 36, units: 3 });
+    expect(payload.source).toBe("manual");
   });
 
   it("propagates the upstream status and body", async () => {

@@ -53,11 +53,12 @@ buildguard/
   api/                  Vercel Serverless Functions (the "proxy")
     analyze.js          POST: buffers upload in memory, forwards to Modal /analyze
     generate-letter.js  POST: validates + whitelists JSON, forwards to Modal /generate_letter
+    lookup.js           POST: manual entry; whitelists {code, charged, units}, forwards to Modal /lookup
   lib/
     proxy.js            Shared proxy helpers (Origin allowlist, shared-secret header, Modal URLs)
     ratelimit.js        Best-effort in-memory per-IP rate limiter (429 + Retry-After)
   vercel.json           Security headers (CSP/HSTS/etc.) + function maxDuration config
-  backend.py            Modal app "billguard": analyze, generate_letter, health
+  backend.py            Modal app "billguard": analyze, generate_letter, lookup, health
   load_fees.py          ONE-TIME loader for fee_schedule (already ran — DO NOT re-run)
   load_clfs.py          ONE-TIME loader for clfs_fee_schedule (already ran — DO NOT re-run)
   public/               Static, served at root: favicon.svg + favicon-32/apple-touch/
@@ -126,7 +127,13 @@ every POST endpoint now requires the `X-Proxy-Secret` shared-secret header (see
 
 **Letter generation** (`generate_letter`, `backend.py`)
 - Separate endpoint. Uses Anthropic **`claude-haiku-4-5-20251001`**.
-- Only argues items with `found_in_fee_schedule && overcharge_amount > 0`.
+- Only argues items with `found_in_fee_schedule && overcharge_multiple >= LETTER_MIN_MULTIPLE`
+  (**2.0**, since 2026-12-20). It matches the UI's "Above reference" band: commercial rates
+  routinely run ~2x Medicare, so arguing a 1.2x charge argues an ordinary price. The
+  frontend mirrors it (`LETTER_MIN_MULTIPLE` in `Analyzer.jsx`); keep the two equal.
+- `source` (`"scan"` default | `"manual"`) sets the letter's Source line: a scan asks the
+  provider to correct OCR misreads, manual entry asks them to correct anything that
+  doesn't match their records.
 - Prompt is tuned: first person (the patient, not a representative); no
   "fraud"/"illegal" wording; no "authorized representative" framing; requests a
   written response within 30 days.
@@ -152,6 +159,10 @@ Modal (workspace `kyuruki`, app `billguard`):
   `{status, letter:null, message}`. **Re-verifies overcharges against the CMS tables
   server-side** (ignores client-supplied rates). Secrets: `anthropic-secret`,
   `neon-db`, `proxy-auth`.
+- `POST https://kyuruki--billguard-lookup.modal.run` — JSON `{line_items:[{code, charged,
+  units}]}` (1–50 items, the manual-entry fallback). Stage 2 only: no OCR, no AI, nothing
+  stored. Same auth-before-body and generic-400 rules as `generate_letter`. Secrets:
+  `neon-db`, `proxy-auth`.
 - `GET  https://kyuruki--billguard-health.modal.run` — `{status:"ok", message:...}`
   (public, no secret).
 
@@ -159,10 +170,17 @@ Vercel proxy (relative paths the SPA calls):
 - `POST /api/analyze` — multipart field **`file`** (formidable) → forwarded to Modal as
   raw bytes (application/octet-stream), not multipart.
 - `POST /api/generate-letter` — JSON passthrough.
+- `POST /api/lookup` — JSON; whitelisted via `lineItemsFrom()` in `lib/proxy.js` (shared
+  with generate-letter). Rate limit **20/min + 200/day** per IP.
 
-`line_items` object shape (analyze output / letter input):
-`code, charged, allowed_on_bill, balance_on_bill, raw_line, found_in_fee_schedule,
+`line_items` object shape (analyze/lookup output, letter input):
+`code, charged, units, allowed_on_bill, balance_on_bill, found_in_fee_schedule,
 rate_source, medicare_rate, overcharge_amount, overcharge_multiple`.
+
+**Units:** `medicare_rate` is per unit; `overcharge_amount`/`overcharge_multiple` compare
+`charged` with `medicare_rate * units`. OCR'd lines always have `units: 1`: bill layouts
+vary too much to parse units safely without real samples, so the results tell scan users
+to re-enter multi-unit lines through manual entry, where units are a field.
 
 ## Environment variables / secrets
 
