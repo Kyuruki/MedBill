@@ -411,9 +411,9 @@ Loaders — **already ran; do not re-run** (they `TRUNCATE`). Kept for provenanc
   no JS needed); FAQPage is rendered on `/faq` from the FAQ data.
 - **Static files** in `public/`: `robots.txt` (+ sitemap ref), `sitemap.xml` (update
   `lastmod` on content changes), `llms.txt`, `og.png`, icons, `site.webmanifest`.
-- **Regenerating icons/OG:** they were rendered from inline SVG/HTML via headless
-  Chromium (see session scratchpad `pwtest/assets.mjs` + `og.mjs`) — re-render if the
-  mark or tagline changes. The canonical domain is `https://medbill.kyuruki.cc`.
+- **Regenerating icons/OG:** `node render-src/brand/make.mjs` (from `buildguard/`) rewrites
+  `og.png` and the PNG icons in the v2 look, using the Blender still in `public/renders/` —
+  re-run after changing the mark, tagline or render. The canonical domain is `https://medbill.kyuruki.cc`.
 
 ## Renders (v2 redesign)
 
