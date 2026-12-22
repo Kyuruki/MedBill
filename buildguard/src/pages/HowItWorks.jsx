@@ -40,7 +40,7 @@ export default function HowItWorks() {
         <div className="rounded-[var(--radius-card)] border border-line p-6">
           <h2 className="text-base font-semibold text-ink">Codes we can't confirm</h2>
           <p className="mt-2 text-sm leading-relaxed text-ink-soft">
-            If a code isn't in either schedule, it's marked <strong className="font-semibold text-ink">Unverified</strong>:
+            If neither schedule has a rate we can fairly compare, the code is marked <strong className="font-semibold text-ink">Unverified</strong>:
             shown for completeness, never compared to a rate we don't have.
           </p>
         </div>

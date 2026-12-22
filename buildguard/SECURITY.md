@@ -66,6 +66,11 @@ stack traces, paths, or secrets are ever returned to the client.
 - Rates come only from the CMS tables; client-supplied rates never pass the proxy.
 - Response: `{ status, request_id, line_items[], line_items_found }`. Nothing is stored.
 
+### `POST /api/warm` → Modal `analyze` with an empty body
+- Starts an idle backend when someone opens the analyzer page. The page sends no data, and the
+  proxy forwards only `X-Proxy-Secret`: no IP, no body. Modal answers 400 before any OCR.
+- Response: always **204**, whether or not anything was woken.
+
 ### `GET` Modal `health`
 - Public liveness probe; no secret required; returns no sensitive data.
 
@@ -81,11 +86,13 @@ UI-friendly `{ detail }` message.
 | `/api/analyze`       | 10 / minute, 50 / day    | 30 / minute                    |
 | `/api/generate-letter` | 5 / hour               | 15 / hour                      |
 | `/api/lookup`        | 20 / minute, 200 / day   | 30 / minute                    |
+| `/api/warm`          | 1 / 2 minutes, whole site | shares `analyze`              |
 
 **Durable since 2026-08-04.** Counters live in the Neon `rate_limit` table and are
 incremented atomically with a single `INSERT … ON CONFLICT DO UPDATE`, so they hold across
 serverless instances. The limiter increments before checking, so a denied request consumes
-quota (it does not extend the window).
+quota (it does not extend the window). If the database is down, limits fall back to
+per-instance memory, except `/api/warm`, which is optional and simply does nothing.
 
 *Previously* these counters were in-memory per instance, which meant the documented limits
 above were not enforced in practice: a live measurement served **48 of 50 requests from a

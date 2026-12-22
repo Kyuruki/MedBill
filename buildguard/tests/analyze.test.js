@@ -127,6 +127,8 @@ describe("POST /api/analyze", () => {
     let res = fakeRes();
     await handler(multipartReq({ content: Buffer.from("data") }), res);
     expect(res.statusCode).toBe(504);
+    // A cold start isn't the bill's fault, so don't lead with "try a smaller file".
+    expect(res.body.detail).toMatch(/may have been starting up.*try again/);
 
     fetch.mockRejectedValueOnce(new Error("ECONNREFUSED"));
     res = fakeRes();

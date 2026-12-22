@@ -105,7 +105,8 @@ function UnverifiedNote({ li }) {
   if (li.found_in_fee_schedule) return null;
   return (
     <p className="mt-2 font-sans text-xs text-ink-soft">
-      Not in the CMS data, so not checked and not in the letter. You can still ask the provider about it.
+      We don't have a Medicare rate we can fairly compare this with, so it's not checked and not in the letter. You can
+      still ask the provider about it.
     </p>
   );
 }
@@ -115,7 +116,7 @@ const LEGEND = [
   ["near", "under 2×. Below what private insurers typically pay (about 2 to 2.5× Medicare on average)."],
   ["above", "2× to 5×. Around or above typical private prices; reasonable to ask about."],
   ["far", "5× or more. An outlier worth questioning."],
-  ["unverified", "code not in the CMS data, so not checked."],
+  ["unverified", "no Medicare rate we can fairly compare it with, so not checked."],
 ];
 
 function Legend({ showCheck }) {
@@ -203,7 +204,7 @@ export default function ResultsTable({ lineItems, summary, onRetry, onManual, on
         <Stat label="Total charged" value={money(summary.totalCharged)} />
         <Stat
           label="Highest vs. reference"
-          value={summary.maxMultiple ? `${summary.maxMultiple.toFixed(2)}×` : "-"}
+          value={summary.maxMultiple != null ? `${summary.maxMultiple.toFixed(2)}×` : "-"}
           note={summary.maxCode ? `code ${summary.maxCode}` : undefined}
           tone={summary.maxMultiple >= 5 ? "flag" : "ink"}
           mark={summary.maxMultiple >= 2}

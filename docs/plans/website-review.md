@@ -1,16 +1,16 @@
 # Website review, 2026-12-22
 
-GPT-6.3 Astra reviewed the site at commit `000561b`, and Claude checked each finding against the code and the running site. These are the nine that held up, most important first. Only finding 1 has been worked on since.
+GPT-6.3 Astra reviewed the site at commit `000561b`, and Claude checked each finding against the code and the running site. These are the nine that held up, most important first. See the update below for what has been fixed since.
 
 **How it was checked:** the production build ran locally at 390×844 and 1440×900 with made-up bills. `/api` was mocked, because it only runs on Vercel. Backend and proxy claims were checked by running the real functions with a stubbed database and a stand-in for the Tesseract program.
 
-**Update, same day:** finding 1 is fixed in code but not deployed, so the live site still has it.
+**Update, same day:** finding 1 is fixed and live. Findings 2 to 9 are fixed in code on `fix/review-findings`. Fixing them turned up two more: a slow letter could land under the next bill, and a letter covering many charges was cut off partway. Both are fixed there too. The line numbers below are from before the fixes.
 
 **Not checked:** the live site, real bill reading, real letters, real response times, and whether the rates in the database are right.
 
 ## 1. Bills are written to disk, though the site says they never are
 
-**Fixed in code, needs a backend deploy.** Tesseract now gets the image and returns the text through pipes. The line numbers below are from before the fix.
+**Fixed and live.** Tesseract now gets the image and returns the text through pipes.
 
 - **Page:** Privacy. The same promise is in the FAQ, and the "read in memory" wording is on Home, How it works, About and Analyze.
 - **What's wrong:** Privacy says the bill and everything from it "are never written to disk". `pytesseract` 0.3.13, the version we pin, saves each image to a temporary file for Tesseract, reads the text back from another, then deletes both. This affects photos and every page of a PDF.

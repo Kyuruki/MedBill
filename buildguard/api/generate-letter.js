@@ -1,4 +1,4 @@
-import { originAllowed, modalHeaders, lineItemsFrom, MODAL_LETTER_URL } from "../lib/proxy.js";
+import { originAllowed, modalHeaders, lineItemsFrom, MODAL_LETTER_URL, PROXY_TIMEOUT_MS } from "../lib/proxy.js";
 import { rateLimit, clientIp } from "../lib/ratelimit.js";
 
 const LETTER_RULES = [{ name: "hour", limit: 5, windowMs: 3_600_000 }];
@@ -41,13 +41,13 @@ export default async function handler(req, res) {
       method: "POST",
       headers: modalHeaders({ "Content-Type": "application/json", "x-client-ip": clientIp(req) }),
       body: JSON.stringify(payload),
-      signal: AbortSignal.timeout(28000),
+      signal: AbortSignal.timeout(PROXY_TIMEOUT_MS),
     });
     const data = await modalResponse.json().catch(() => ({ detail: "Upstream error." }));
     return res.status(modalResponse.status).json(data);
   } catch (err) {
     if (err && (err.name === "TimeoutError" || err.name === "AbortError")) {
-      return res.status(504).json({ detail: "The letter took too long to generate. Please try again." });
+      return res.status(504).json({ detail: "The letter took too long to generate. The server may have been starting up, so please try again." });
     }
     return res.status(502).json({ detail: "Failed to reach letter backend." });
   }

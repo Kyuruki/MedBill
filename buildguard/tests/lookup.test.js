@@ -105,6 +105,7 @@ describe("POST /api/lookup", () => {
     res = fakeRes();
     await handler(fakeReq(VALID_BODY), res);
     expect(res.statusCode).toBe(504);
+    expect(res.body.detail).toMatch(/may have been starting up.*try again/);
 
     fetch.mockRejectedValueOnce(new Error("ECONNREFUSED"));
     res = fakeRes();
