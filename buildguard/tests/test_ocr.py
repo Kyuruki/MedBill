@@ -6,9 +6,11 @@ binary: they skip locally when it is missing, but never in CI (CI installs it, a
 silently-skipped OCR test would be worse than a failing one)."""
 
 import io
+from contextlib import contextmanager
 from pathlib import Path
 import os
 import shutil
+import sys
 
 import fitz  # PyMuPDF
 import pytest
@@ -59,6 +61,42 @@ def make_pdf(pages=1, width=612, height=792, lines=()) -> bytes:
     return data
 
 
+@contextmanager
+def no_file_writes():
+    """Let this process and anything it starts write zero bytes to any file (pipes still
+    work). Privacy says a bill is never written to disk, and a temp file that is deleted
+    afterwards leaves nothing to find, so the write itself has to be what fails."""
+    resource = pytest.importorskip("resource", reason="file-size limits need Linux or macOS")
+    soft, hard = resource.getrlimit(resource.RLIMIT_FSIZE)
+    resource.setrlimit(resource.RLIMIT_FSIZE, (0, hard))
+    try:
+        yield
+    finally:
+        resource.setrlimit(resource.RLIMIT_FSIZE, (soft, hard))
+
+
+@pytest.fixture
+def fake_tesseract(tmp_path, monkeypatch):
+    """A stand-in `tesseract` that says what it was given, so these run without the real one."""
+    if sys.platform == "win32":
+        pytest.skip("the stand-in is a POSIX script")
+
+    def install(body):
+        exe = tmp_path / "tesseract"
+        exe.write_text(f"#!{sys.executable}\nimport sys\n{body}\n")
+        exe.chmod(0o755)
+        monkeypatch.setenv("PATH", str(tmp_path))
+
+    install(
+        "from PIL import Image\n"
+        "img = Image.open(sys.stdin.buffer)\n"
+        "print('args', *sys.argv[1:])\n"
+        "print('size', *img.size)\n"
+        "print('corner', *img.convert('RGB').getpixel((0, 0)))"
+    )
+    return install
+
+
 def extracted(text):
     return [(i["code"], i["charged"]) for i in backend.extract_line_items(text)]
 
@@ -106,6 +144,56 @@ class TestPdfGuards:
         assert "too large" in exc.value.detail
 
 
+class TestBillNeverTouchesDisk:
+    """The Privacy page's promise, for the OCR step."""
+
+    def test_image_goes_to_tesseract_without_a_file(self, fake_tesseract):
+        data = png_bytes(Image.new("RGB", (300, 200), (10, 20, 30)))
+        with no_file_writes():
+            text = backend.ocr_image_bytes(data)
+        assert text.splitlines() == ["args stdin stdout --psm 4", "size 300 200", "corner 10 20 30"]
+
+    def test_pdf_pages_go_to_tesseract_without_a_file(self, fake_tesseract):
+        with no_file_writes():
+            text = backend.ocr_pdf_bytes(make_pdf(pages=2))
+        assert text.count("args stdin stdout --psm 4") == 2
+        assert text.count("size 1700 2200") == 2  # US Letter at 200 DPI
+
+
+class TestTesseractInput:
+    """Image kinds people upload that need converting on the way to Tesseract."""
+
+    def test_transparent_background_becomes_white(self, fake_tesseract):
+        # Left transparent, black text would sit on black.
+        text = backend.ocr_image_bytes(png_bytes(Image.new("RGBA", (30, 20), (0, 0, 0, 0))))
+        assert "corner 255 255 255" in text
+
+    def test_cmyk_jpeg_is_readable(self, fake_tesseract):
+        buf = io.BytesIO()
+        Image.new("CMYK", (30, 20)).save(buf, format="JPEG")
+        assert "size 30 20" in backend.ocr_image_bytes(buf.getvalue())
+
+    def test_multi_picture_phone_jpeg_is_readable(self, fake_tesseract):
+        # Some phones save a second picture inside the JPEG; Pillow calls that format MPO.
+        buf = io.BytesIO()
+        Image.new("RGB", (30, 20)).save(buf, format="MPO", save_all=True, append_images=[Image.new("RGB", (8, 8))])
+        assert backend.sniff_file_type(buf.getvalue()) == "jpeg"
+        assert "size 30 20" in backend.ocr_image_bytes(buf.getvalue())
+
+
+class TestTesseractFailure:
+    def test_image_is_a_400_without_tesseracts_output(self, fake_tesseract):
+        fake_tesseract("sys.stdin.buffer.read(); print('JANE EXAMPLE'); sys.exit('JANE EXAMPLE')")
+        with pytest.raises(HTTPException) as exc:
+            backend.ocr_image_bytes(png_bytes(Image.new("RGB", (30, 20))))
+        assert exc.value.status_code == 400
+        assert "JANE" not in exc.value.detail
+
+    def test_unreadable_pdf_page_is_skipped(self, fake_tesseract):
+        fake_tesseract("sys.stdin.buffer.read(); sys.exit(1)")
+        assert backend.ocr_pdf_bytes(make_pdf()) == "--- Page 1 ---\n"
+
+
 # A browser-rendered ruled table with a narrow Qty column (all data made up). The
 # default page segmentation dropped its Qty column on Tesseract 5.3; PIL-drawn tables
 # didn't reproduce that, so this is the real image.
@@ -117,6 +205,11 @@ class TestStage1EndToEnd:
     """Real OCR on a synthetic bill. The header, account and total lines carry 5-digit
     numbers next to money-shaped values, so these also prove the non-item filters hold
     on actual Tesseract output, not just on hand-typed strings."""
+
+    def test_real_tesseract_writes_no_file_either(self):
+        with no_file_writes():
+            assert extracted(backend.ocr_image_bytes(render_bill_png())) == EXPECTED
+            assert extracted(backend.ocr_pdf_bytes(make_pdf(lines=BILL_LINES))) == EXPECTED
 
     def test_png_bill(self):
         text = backend.ocr_image_bytes(render_bill_png())
