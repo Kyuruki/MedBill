@@ -31,7 +31,7 @@ function Field({ label, hint, value, onChange, autoComplete = "off" }) {
 export default function LetterPanel({
   canGenerate,
   tooMany = 0, // how many charges qualify, when that's more than one letter can carry
-  outdated = false, // the letter was drafted from different units than the results show now
+  outdated = null, // what changed since the letter was drafted: "units" or "details"
   pendingUnits = 0,
   source,
   sample,
@@ -209,9 +209,11 @@ export default function LetterPanel({
           <div role="status" className="print:hidden">
             {outdated && (
               <Callout tone="warn" title="This letter is out of date" className="mb-4 max-w-2xl">
-                You changed the units after it was drafted, so its figures no longer match your results.{" "}
+                {outdated === "details"
+                  ? "You changed your details after it was drafted, so it may still show the earlier ones. "
+                  : "You changed the units after it was drafted, so its figures no longer match your results. "}
                 {canGenerate
-                  ? "Draft it again below, or correct the figures yourself before sending."
+                  ? "Draft it again below, or correct it yourself before sending."
                   : "With those units, no charge is 2× or more any longer, so there may be nothing to send."}
               </Callout>
             )}

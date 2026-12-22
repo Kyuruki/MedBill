@@ -1,6 +1,23 @@
 import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+const queryMock = vi.fn();
+vi.mock("@neondatabase/serverless", () => ({ neon: () => ({ query: queryMock }) }));
+
+// Stands in for the shared counter in Postgres.
+function sharedCounter() {
+  const rows = new Map();
+  queryMock.mockImplementation(async (sql, params) => {
+    if (sql.startsWith("DELETE")) return [];
+    return params[0].map((key, i) => {
+      const old = rows.get(key);
+      const row = old && Date.now() < old.resetAt ? { ...old, count: old.count + 1 } : { count: 1, resetAt: Date.now() + params[1][i] };
+      rows.set(key, row);
+      return { key, count: row.count, retry_after: 1 };
+    });
+  });
+}
+
 function fakeRes() {
   const res = { statusCode: null, headers: {}, body: null, ended: false };
   res.setHeader = (k, v) => void (res.headers[k] = v);
@@ -14,7 +31,9 @@ const savedEnv = { ...process.env };
 let handler;
 
 beforeEach(async () => {
-  vi.resetModules(); // a fresh in-memory limiter for each test
+  vi.resetModules(); // a fresh limiter for each test
+  process.env.DATABASE_URL = "postgres://made-up";
+  sharedCounter();
   vi.stubGlobal("fetch", vi.fn(async () => ({ status: 400, json: async () => ({ detail: "Empty upload." }) })));
   handler = (await import("../api/warm.js")).default;
 });
@@ -48,6 +67,15 @@ describe("POST /api/warm", () => {
     vi.advanceTimersByTime(121_000);
     await handler(req("172.18.1.9"), fakeRes());
     expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it("skips the wake-up when it can't be limited across the whole site", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    queryMock.mockRejectedValue(new Error("neon unreachable"));
+    const res = fakeRes();
+    await handler(req(), res);
+    expect(res.statusCode).toBe(204);
+    expect(fetch).not.toHaveBeenCalled();
   });
 
   it("refuses other methods and other sites", async () => {

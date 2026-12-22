@@ -114,7 +114,7 @@ export default function Analyzer() {
   const [letterLoading, setLetterLoading] = useState(false);
   const [letterError, setLetterError] = useState(null);
   const [letter, setLetter] = useState(null);
-  const [letterBasis, setLetterBasis] = useState(null); // the lines the letter was drafted from
+  const [letterBasis, setLetterBasis] = useState(null); // the lines and details the letter was drafted from
   const letterRequest = useRef(0); // goes up with each draft or new bill, so a late reply is dropped
 
   // The backend sleeps when idle and takes up to 2 minutes to start, so wake it while the
@@ -144,12 +144,16 @@ export default function Analyzer() {
       // No summed "total overcharge": nearly every US charge sits above the Medicare
       // reference rate, so summing the gap reads as money owed back when it isn't.
       // The highest multiple is the number that actually says something.
-      maxMultiple: top?.overcharge_multiple ?? 0,
+      maxMultiple: top?.overcharge_multiple ?? null,
     };
   }, [lineItems]);
 
   const forLetter = useMemo(() => linesForLetter(lineItems), [lineItems]);
-  const basis = JSON.stringify(forLetter.lines);
+  const sentDetails = Object.fromEntries(Object.entries(details).map(([k, v]) => [k, v.trim() || null]));
+  const basis = { lines: JSON.stringify(forLetter.lines), details: JSON.stringify(sentDetails) };
+  let outdated = null;
+  if (letterBasis && letterBasis.lines !== basis.lines) outdated = "units";
+  else if (letterBasis && letterBasis.details !== basis.details) outdated = "details";
 
   // On a phone the results render a full screen below the button: bring them into
   // view and put focus on their heading so keyboard/AT users land there too.
@@ -294,7 +298,7 @@ export default function Analyzer() {
         body: JSON.stringify({
           line_items: forLetter.lines,
           source: source === "manual" ? "manual" : "scan",
-          ...Object.fromEntries(Object.entries(details).map(([k, v]) => [k, v.trim() || null])),
+          ...sentDetails,
         }),
       });
       if (!response.ok) throw await readError(response, "We couldn't generate the letter. Please try again.");
@@ -450,7 +454,7 @@ export default function Analyzer() {
               key={result.request_id || source}
               canGenerate={forLetter.count > 0}
               tooMany={forLetter.count > LETTER_MAX_LINES ? forLetter.count : 0}
-              outdated={letterBasis !== basis}
+              outdated={outdated}
               pendingUnits={summary.pendingCount}
               source={source}
               sample={sample}

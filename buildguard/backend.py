@@ -27,6 +27,7 @@ import hmac
 import io
 import json
 import logging
+import math
 import os
 import re
 import subprocess
@@ -58,7 +59,8 @@ MAX_UNITS = 999                          # cap client-supplied units per line
 # (RAND, KFF), so arguing a 1.2x charge is arguing an ordinary price.
 LETTER_MIN_MULTIPLE = 2.0
 FUNCTION_TIMEOUT_S = 110                 # hard ceiling per Modal invocation; under the proxy's 115 s
-ANTHROPIC_TIMEOUT_S = 50                 # x2 attempts stays inside FUNCTION_TIMEOUT_S
+DB_CONNECT_TIMEOUT_S = 15
+ANTHROPIC_TIMEOUT_S = 45                 # x2 attempts, after the database, stays inside FUNCTION_TIMEOUT_S
 
 # Coarse per-container rate caps (defense-in-depth; the Vercel proxy holds the real,
 # tighter per-IP limits). Best-effort: state is per Modal container, lost on cold start.
@@ -390,7 +392,7 @@ def enrich_with_fee_schedule(line_items: list[dict]) -> list[dict]:
 
     codes = [item["code"] for item in line_items]
 
-    conn = psycopg2.connect(os.environ["DATABASE_URL"], connect_timeout=15)
+    conn = psycopg2.connect(os.environ["DATABASE_URL"], connect_timeout=DB_CONNECT_TIMEOUT_S)
     try:
         with conn.cursor() as cur:
             cur.execute(
@@ -463,7 +465,9 @@ def enrich_with_fee_schedule(line_items: list[dict]) -> list[dict]:
                 "rate_source": source,
                 "medicare_rate": medicare_rate,  # per unit
                 "overcharge_amount": round(item["charged"] - reference, 2),
-                "overcharge_multiple": round(item["charged"] / reference, 2),
+                # Rounds halves up like Math.round in Analyzer.jsx, not like round(), so
+                # the page and the letter agree on which charges reach 2x.
+                "overcharge_multiple": math.floor(item["charged"] / reference * 100 + 0.5) / 100,
             }
         )
     return enriched
