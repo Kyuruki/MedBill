@@ -139,6 +139,8 @@ describe("ResultsTable status bands", () => {
       <ResultsTable lineItems={[item("99999", 9, false)]} summary={{ totalCharged: 0, maxMultiple: 0, verifiedCount: 0, total: 1 }} />,
     );
     expect(html).toContain("not checked and not in the letter");
+    // Some Unverified codes are in the CMS data, with a rate we can't fairly compare.
+    expect(html).not.toMatch(/not in the CMS data/i);
   });
 
   it("the highest multiple names its code", () => {

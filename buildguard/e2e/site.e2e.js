@@ -73,3 +73,13 @@ test("home renders and film load, and the film respects reduced motion", async (
   await film.evaluate((v) => v.readyState >= 1 || new Promise((r) => v.addEventListener("loadedmetadata", r, { once: true })));
   expect(await film.evaluate((v) => [Math.round(v.duration), v.muted, v.paused])).toEqual([16, true, true]);
 });
+
+test("the privacy policy covers codes typed in by hand", async ({ page }) => {
+  await page.goto("/privacy");
+  const collected = page.getByRole("region", { name: /What we collect/ });
+  await expect(collected).toContainText("codes, amounts and units you type in yourself");
+  const processors = page.getByRole("table");
+  await expect(processors.getByRole("row", { name: /Vercel/ })).toContainText("codes and amounts you type in");
+  await expect(processors.getByRole("row", { name: /Modal/ })).toContainText("codes and amounts you type in");
+  await expect(processors.getByRole("row", { name: /Neon/ })).toContainText("billing codes to look up");
+});

@@ -1,9 +1,10 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "functions": {
-    "api/analyze.js": { "maxDuration": 60 },
-    "api/generate-letter.js": { "maxDuration": 30 },
-    "api/lookup.js": { "maxDuration": 30 }
+    "api/analyze.js": { "maxDuration": 120 },
+    "api/generate-letter.js": { "maxDuration": 120 },
+    "api/lookup.js": { "maxDuration": 120 },
+    "api/warm.js": { "maxDuration": 120 }
   },
   "rewrites": [{ "source": "/((?!api/).*)", "destination": "/index.html" }],
   "headers": [

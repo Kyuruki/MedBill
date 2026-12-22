@@ -1,6 +1,6 @@
 import formidable from "formidable";
 import { Writable } from "node:stream";
-import { originAllowed, modalHeaders, MODAL_ANALYZE_URL } from "../lib/proxy.js";
+import { originAllowed, modalHeaders, MODAL_ANALYZE_URL, PROXY_TIMEOUT_MS } from "../lib/proxy.js";
 import { rateLimit, clientIp } from "../lib/ratelimit.js";
 
 // formidable needs the raw request stream, so disable Vercel's body parsing.
@@ -77,13 +77,13 @@ export default async function handler(req, res) {
       }),
       // Abort before Vercel's function timeout so a very large/dense PDF returns a
       // clean error instead of a raw platform 504. (Keep < vercel.json maxDuration.)
-      signal: AbortSignal.timeout(55000),
+      signal: AbortSignal.timeout(PROXY_TIMEOUT_MS),
     });
     const data = await modalResponse.json().catch(() => ({ detail: "Upstream error." }));
     return res.status(modalResponse.status).json(data);
   } catch (err) {
     if (err && (err.name === "TimeoutError" || err.name === "AbortError")) {
-      return res.status(504).json({ detail: "This bill took too long to analyze. Try a smaller or clearer file (fewer pages)." });
+      return res.status(504).json({ detail: "This took too long. The server may have been starting up, so please try again. If it keeps happening, try a file with fewer pages." });
     }
     return res.status(502).json({ detail: "Failed to reach analysis backend." });
   }

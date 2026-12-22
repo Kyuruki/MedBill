@@ -21,17 +21,17 @@ export const PROCESSORS = [
   {
     name: "Vercel",
     role: "Website hosting and the API layer",
-    data: "Receives your upload in transit and your IP address. Does not store the file.",
+    data: "Passes on your upload, any codes and amounts you type in, and your letter details, and sees your IP address. Does not store them.",
   },
   {
     name: "Modal",
-    role: "Runs the analysis (OCR and code extraction)",
-    data: "Processes the bill in memory to read text. Nothing is written to disk or kept.",
+    role: "Runs the analysis (OCR, code extraction and rate lookup)",
+    data: "Processes the bill, or the codes and amounts you type in, in memory, plus your letter details if you ask for one. Nothing is written to disk or kept.",
   },
   {
     name: "Neon",
     role: "Database of published CMS reference rates",
-    data: "Holds no data from your bill. Also stores the rate-limit counters described above.",
+    data: "Receives the billing codes to look up, without your name or amounts. Its tables hold nothing from your bill, only the rates and the rate-limit counters described above.",
   },
   {
     name: "Anthropic",
@@ -128,11 +128,11 @@ export const FAQ = [
   },
   {
     q: "How should I read the multiple next to each line?",
-    a: "It is the amount charged divided by the CMS Medicare reference rate for that code, so 3× means three times what Medicare pays. Almost every US bill sits above Medicare: private insurers pay roughly two to two and a half times Medicare on average. So a multiple on its own is not a problem. Each line is labelled: Near reference (under 2×) is below what private insurers typically pay; Above reference (2× to 5×) is around or above typical private prices and reasonable to ask about; Far above reference (5× or more) is an outlier worth questioning. Unverified means the code isn't in the CMS data, so it wasn't checked.",
+    a: "It is the amount charged divided by the CMS Medicare reference rate for that code, so 3× means three times what Medicare pays. Almost every US bill sits above Medicare: private insurers pay roughly two to two and a half times Medicare on average. So a multiple on its own is not a problem. Each line is labelled: Near reference (under 2×) is below what private insurers typically pay; Above reference (2× to 5×) is around or above typical private prices and reasonable to ask about; Far above reference (5× or more) is an outlier worth questioning. Unverified means we don't have a Medicare rate we can fairly compare it with, so it wasn't checked.",
   },
   {
     q: "Which charges go into the dispute letter?",
-    a: "Only charges at 2× the CMS reference rate or more, the Above and Far above lines. The letter asks the provider to explain or adjust them; it doesn't call them wrong. If no charge reaches 2×, or you're looking at the sample, there's no letter button.",
+    a: "Only charges at 2× the CMS reference rate or more, the Above and Far above lines (the 50 highest, if there are more). The letter asks the provider to explain or adjust them; it doesn't call them wrong. If no charge reaches 2×, or you're looking at the sample, there's no letter button.",
   },
   {
     q: "What if a line covers more than one unit?",
@@ -160,7 +160,7 @@ export const FAQ = [
   },
   {
     q: "Why are some codes marked 'Unverified'?",
-    a: "Not every code appears in the CMS fee schedules MedBill Analyzer checks (for example, some facility fees or bundled items). When a code isn't in the data, MedBill Analyzer marks it Unverified rather than guessing. It never asserts an overcharge it can't confirm.",
+    a: "Not every code appears in the CMS fee schedules MedBill Analyzer checks (for example, some facility fees or bundled items), and for a few the only rate there covers the doctor's interpretation, not the whole service. When there's no rate it can fairly compare, MedBill Analyzer marks the code Unverified rather than guessing. It never asserts an overcharge it can't confirm.",
   },
   {
     q: "Does a high multiple mean I was defrauded?",

@@ -7,10 +7,11 @@ const MAX_CHARGED = 10_000_000;
 const blankRow = () => ({ id: crypto.randomUUID(), code: "", charged: "", units: "1" });
 
 // "$1,450.00" and "1450" both mean 1450. Returns null when it isn't a usable amount.
+// Commas only count as thousands separators: dropping them all read "12,50" as $1,250.
 function parseMoney(text) {
-  const cleaned = text.replace(/[$,\s]/g, "");
-  if (!/^\d+(\.\d{1,2})?$/.test(cleaned)) return null;
-  const n = Number(cleaned);
+  const cleaned = text.trim().replace(/^\$\s*/, "");
+  if (!/^(\d+|\d{1,3}(,\d{3})+)(\.\d{1,2})?$/.test(cleaned)) return null;
+  const n = Number(cleaned.replaceAll(",", ""));
   return n > 0 && n <= MAX_CHARGED ? n : null;
 }
 

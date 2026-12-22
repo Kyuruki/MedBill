@@ -72,7 +72,7 @@ def claude(monkeypatch):
     class Messages:
         def create(self, **kwargs):
             calls.append(kwargs)
-            return types.SimpleNamespace(content=[types.SimpleNamespace(text="Dear Billing Office, ...")])
+            return types.SimpleNamespace(stop_reason="end_turn", content=[types.SimpleNamespace(text="Dear Billing Office, ...")])
 
     class Anthropic:
         def __init__(self, **kwargs):
@@ -240,7 +240,7 @@ class TestLookup:
         class Messages:
             def create(self, **kwargs):
                 text = "[Letterhead or Patient Contact Information]\n\nDecember 1, 2026\n\n**Dear Billing,**"
-                return types.SimpleNamespace(content=[types.SimpleNamespace(text=text)])
+                return types.SimpleNamespace(stop_reason="end_turn", content=[types.SimpleNamespace(text=text)])
 
         class Anthropic:
             def __init__(self, **kwargs):
@@ -249,3 +249,27 @@ class TestLookup:
         monkeypatch.setitem(sys.modules, "anthropic", types.SimpleNamespace(Anthropic=Anthropic))
         result = call(backend.generate_letter, json.dumps({"line_items": [{"code": "99213", "charged": 250.0}]}).encode())
         assert result["letter"] == "December 1, 2026\n\nDear Billing,"
+
+    def test_a_letter_cut_off_partway_is_never_returned(self, fee_schedule, monkeypatch):
+        class Messages:
+            def create(self, **kwargs):
+                return types.SimpleNamespace(stop_reason="max_tokens", content=[types.SimpleNamespace(text="Dear Billing, CPT 992")])
+
+        class Anthropic:
+            def __init__(self, **kwargs):
+                self.messages = Messages()
+
+        monkeypatch.setitem(sys.modules, "anthropic", types.SimpleNamespace(Anthropic=Anthropic))
+        with pytest.raises(HTTPException) as exc:
+            call(backend.generate_letter, json.dumps({"line_items": [{"code": "99213", "charged": 250.0}]}).encode())
+        assert exc.value.status_code == 502
+        assert "try again" in exc.value.detail
+
+
+class TestLimitsFitTogether:
+    def test_a_letter_has_room_for_every_line_it_may_carry(self):
+        # About 60 tokens to argue a line, plus the fixed paragraphs.
+        assert backend.LETTER_MAX_TOKENS >= 600 + 60 * backend.MAX_LINE_ITEMS
+
+    def test_both_claude_attempts_fit_inside_the_function_and_the_proxy(self):
+        assert 2 * backend.ANTHROPIC_TIMEOUT_S < backend.FUNCTION_TIMEOUT_S < 115
