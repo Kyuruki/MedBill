@@ -91,7 +91,8 @@ UI-friendly `{ detail }` message.
 **Durable since 2026-08-04.** Counters live in the Neon `rate_limit` table and are
 incremented atomically with a single `INSERT … ON CONFLICT DO UPDATE`, so they hold across
 serverless instances. The limiter increments before checking, so a denied request consumes
-quota (it does not extend the window).
+quota (it does not extend the window). If the database is down, limits fall back to
+per-instance memory, except `/api/warm`, which is optional and simply does nothing.
 
 *Previously* these counters were in-memory per instance, which meant the documented limits
 above were not enforced in practice: a live measurement served **48 of 50 requests from a

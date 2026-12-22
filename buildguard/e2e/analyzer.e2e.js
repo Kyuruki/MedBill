@@ -604,6 +604,27 @@ test("changing units after drafting flags the letter as out of date and keeps th
   await expect(letter).toHaveValue("My edited letter.");
 });
 
+test("changing your details after drafting, or while drafting, flags the letter", async ({ page }) => {
+  mockApi(page, "analyze", { json: ANALYZE_OK });
+  let answer;
+  await page.route("**/api/generate-letter", (r) => void (answer = () => r.fulfill({ json: { status: "ok", letter: "From Alice Example" } })));
+  await upload(page);
+  await page.getByRole("button", { name: "Analyze bill" }).click();
+  const name = page.getByLabel("Your name");
+  await name.fill("Alice Example");
+  await draftLetter(page);
+  await expect.poll(() => Boolean(answer)).toBe(true);
+  await name.fill("Bob Example"); // the request already left with Alice
+  await answer();
+  await expect(page.getByLabel("Generated dispute letter")).toHaveValue("From Alice Example");
+  const warning = page.getByText(/You changed your details after it was drafted/);
+  await expect(warning).toBeVisible();
+  await name.fill("Alice Example "); // back to what was sent; spaces don't count
+  await expect(warning).toHaveCount(0);
+  await page.getByLabel("Account number").fill("A-1");
+  await expect(warning).toBeVisible();
+});
+
 test("a new bill starts with an empty letter form; redrafting the same bill keeps it", async ({ page }) => {
   mockApi(page, "analyze", { json: ANALYZE_OK });
   const letterCalls = mockApi(page, "generate-letter", { json: { status: "ok", letter: "Dear Billing Office," } });
@@ -695,6 +716,13 @@ test("the highest multiple shows even when every charge is below Medicare", asyn
   const stat = page.locator("dl").first();
   await expect(stat).toContainText("0.51×");
   await expect(stat).toContainText("code 99213");
+});
+
+test("a comparison that rounds to 0.00× still shows as the highest", async ({ page }) => {
+  mockApi(page, "analyze", { json: result([line("99213", 0.01, 97.78)]) });
+  await upload(page);
+  await page.getByRole("button", { name: "Analyze bill" }).click();
+  await expect(page.locator("dl").first()).toContainText("0.00×");
 });
 
 test("opening the analyzer wakes the server once and sends nothing", async ({ page }) => {

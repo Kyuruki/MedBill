@@ -204,7 +204,7 @@ export default function ResultsTable({ lineItems, summary, onRetry, onManual, on
         <Stat label="Total charged" value={money(summary.totalCharged)} />
         <Stat
           label="Highest vs. reference"
-          value={summary.maxMultiple ? `${summary.maxMultiple.toFixed(2)}×` : "-"}
+          value={summary.maxMultiple != null ? `${summary.maxMultiple.toFixed(2)}×` : "-"}
           note={summary.maxCode ? `code ${summary.maxCode}` : undefined}
           tone={summary.maxMultiple >= 5 ? "flag" : "ink"}
           mark={summary.maxMultiple >= 2}

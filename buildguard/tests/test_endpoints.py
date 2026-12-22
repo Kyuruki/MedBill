@@ -271,5 +271,6 @@ class TestLimitsFitTogether:
         # About 60 tokens to argue a line, plus the fixed paragraphs.
         assert backend.LETTER_MAX_TOKENS >= 600 + 60 * backend.MAX_LINE_ITEMS
 
-    def test_both_claude_attempts_fit_inside_the_function_and_the_proxy(self):
-        assert 2 * backend.ANTHROPIC_TIMEOUT_S < backend.FUNCTION_TIMEOUT_S < 115
+    def test_the_database_and_both_claude_attempts_fit_inside_the_function_and_the_proxy(self):
+        waits = backend.DB_CONNECT_TIMEOUT_S + 2 * backend.ANTHROPIC_TIMEOUT_S
+        assert waits + 2 <= backend.FUNCTION_TIMEOUT_S < 115  # 2 s for the pause before a retry

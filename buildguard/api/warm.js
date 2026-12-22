@@ -15,8 +15,9 @@ export default async function handler(req, res) {
   if (!originAllowed(req)) {
     return res.status(403).json({ detail: "Forbidden" });
   }
-  const { allowed } = await rateLimit(WHOLE_SITE, "warm", WARM_RULES);
-  if (allowed) {
+  const { allowed, durable } = await rateLimit(WHOLE_SITE, "warm", WARM_RULES);
+  // Without the shared counter every instance would allow its own, so skip it instead.
+  if (allowed && durable) {
     // Only a head start: if it fails, the upload itself still waits for the server.
     await fetch(MODAL_ANALYZE_URL, {
       method: "POST",
