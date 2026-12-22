@@ -38,6 +38,7 @@ Anonymous medical bill checker, live at https://medbill.kyuruki.cc. OCR reads a 
 - **`professional_only` codes** price only the interpretation, so they use the lab schedule or come back Unverified.
 - **Rates run about 1.7% high**, because they average the 109 Medicare localities. Don't call them "the national rate" without saying so.
 - **OCR uses `--psm 4`.** The default mode dropped narrow quantity columns.
+- **Tesseract runs over stdin/stdout, not `pytesseract`,** which writes the bill to temp files and breaks the privacy promise.
 - **Upload contract:** browser to proxy is multipart field `file`; proxy to Modal is the raw bytes. Vercel rejects bodies over 4.5 MB with a plain-text 413 before our code runs, which `readError()` in `Analyzer.jsx` handles.
 - **`DATABASE_URL` must be set in Vercel.** Without it the rate limiter silently falls back to per-instance counters, which limit nothing. Check it first if limits look wrong.
 - **Proxy timeouts** (55 s for analyze, 28 s for letters and lookup) sit just under Vercel's own limits, so people get our message instead of a platform error. Change them together with `maxDuration` in `vercel.json`.
