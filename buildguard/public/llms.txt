@@ -7,8 +7,8 @@ MedBill Analyzer is an anonymous, informational web tool. A user uploads a medic
 to two official CMS fee schedules (the Physician Fee Schedule and the Clinical Laboratory
 Fee Schedule), shows each charge as a multiple of the Medicare reference rate, and can
 draft a letter requesting a review. There are no accounts. Uploads are processed in memory
-and never stored. Codes not found in the CMS data are marked "Unverified" and are not
-compared to any rate. Only CPT/HCPCS codes written as five digits are recognized; dental
+and never stored. Codes without a Medicare rate that can be fairly compared are marked
+"Unverified" and are not compared to any rate. Only CPT/HCPCS codes written as five digits are recognized; dental
 CDT codes are not covered.
 
 ## Pages

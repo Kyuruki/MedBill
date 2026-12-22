@@ -81,7 +81,11 @@ test("upload -> results -> dispute letter, end to end", async ({ page }) => {
   expect(sent.account_no).toBe("A-1234");
   expect(sent.statement_date).toBe("March 4, 2026");
   expect(sent.provider_name).toBeNull(); // blank fields go as null so the backend uses placeholders
-  expect(sent.line_items.map((li) => li.code)).toEqual(["99213", "70450", "85025", "99999"]);
+  // Only the lines the letter can argue: not Near (85025) or Unverified (99999).
+  expect(sent.line_items).toEqual([
+    { code: "99213", charged: 250, units: 1 },
+    { code: "70450", charged: 1450, units: 1 },
+  ]);
 
   // The letter is editable, and the download carries the edit.
   await letter.fill("Edited by me.");
@@ -336,11 +340,12 @@ test("setting Units on an uploaded line re-compares it, and the letter sends the
   await expect(row).toContainText("Near reference");
   await expect(row).toContainText("$182.00"); // reference for 2 units
   await expect(row).toContainText("2 × $91.00");
+  await page.getByRole("region", { name: /Line items compared/ }).getByLabel("Units for 70450").fill("3"); // 4.54x
 
   await draftLetter(page);
   await expect(page.getByLabel("Generated dispute letter")).toBeVisible();
-  const sent = letterCalls[0].postDataJSON();
-  expect(sent.line_items.find((li) => li.code === "99213").units).toBe(2);
+  // 99213 is Near at 2 units, so it's out; 70450 goes with its units.
+  expect(letterCalls[0].postDataJSON().line_items).toEqual([{ code: "70450", charged: 1450, units: 3 }]);
 });
 
 test("a new analysis starts with fresh Units boxes", async ({ page }) => {
@@ -563,4 +568,141 @@ test("Draft again sits below the letter, apart from Copy, Download and Print", a
   expect(again.y).toBeGreaterThan(letterBox.y + letterBox.height);
   expect(copy.y).toBeLessThan(letterBox.y);
   await expect(page.getByRole("button", { name: "Generate dispute letter" })).toHaveCount(0);
+});
+
+const line = (code, charged, rate, extra = {}) => ({
+  code, charged, units: 1, found_in_fee_schedule: true, rate_source: "physician_fee_schedule", medicare_rate: rate,
+  overcharge_amount: +(charged - rate).toFixed(2), overcharge_multiple: +(charged / rate).toFixed(2), ...extra,
+});
+const result = (line_items, request_id = "e2e") => ({ status: "ok", request_id, line_items, line_items_found: line_items.length });
+
+test("changing units after drafting flags the letter as out of date and keeps the edits", async ({ page }) => {
+  mockApi(page, "analyze", { json: ANALYZE_OK });
+  mockApi(page, "generate-letter", { json: { status: "ok", letter: "Dear Billing Office," } });
+  await upload(page);
+  await page.getByRole("button", { name: "Analyze bill" }).click();
+  await draftLetter(page);
+  const letter = page.getByLabel("Generated dispute letter");
+  await letter.fill("My edited letter.");
+  const warning = page.getByText(/figures no longer match your results/);
+  await expect(warning).toHaveCount(0);
+
+  const table = page.getByRole("region", { name: /Line items compared/ });
+  await table.getByLabel("Units for 85025").fill("2"); // Near, so it was never in the letter
+  await expect(warning).toHaveCount(0);
+  await table.getByLabel("Units for 70450").fill("3");
+  await expect(warning).toBeVisible();
+  await expect(letter).toHaveValue("My edited letter.");
+  await table.getByLabel("Units for 70450").fill("1"); // back to what was drafted
+  await expect(warning).toHaveCount(0);
+
+  // Nothing left to argue: say so, and don't offer a redraft that can't work.
+  await table.getByLabel("Units for 70450").fill("14");
+  await table.getByLabel("Units for 99213").fill("2");
+  await expect(page.getByText(/no charge is 2× or more any longer/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Draft again" })).toHaveCount(0);
+  await expect(letter).toHaveValue("My edited letter.");
+});
+
+test("a new bill starts with an empty letter form; redrafting the same bill keeps it", async ({ page }) => {
+  mockApi(page, "analyze", { json: ANALYZE_OK });
+  const letterCalls = mockApi(page, "generate-letter", { json: { status: "ok", letter: "Dear Billing Office," } });
+  await upload(page);
+  await page.getByRole("button", { name: "Analyze bill" }).click();
+  const fields = ["Your name", "Provider name", "Account number", "Statement date"];
+  for (const f of fields) await page.getByLabel(f).fill(`made-up ${f}`);
+  await draftLetter(page);
+  await page.getByRole("button", { name: "Draft again" }).click();
+  await expect.poll(() => letterCalls.length).toBe(2);
+  expect(letterCalls[1].postDataJSON().patient_name).toBe("made-up Your name");
+
+  await page.locator('input[type="file"]').setInputFiles({ ...BILL, name: "someone-else.png" });
+  await page.getByRole("button", { name: "Analyze bill" }).click();
+  await expect(page.getByRole("heading", { name: "Your results" })).toBeVisible();
+  for (const f of fields) await expect(page.getByLabel(f)).toHaveValue("");
+});
+
+test("a letter that arrives after switching bills is dropped", async ({ page }) => {
+  mockApi(page, "analyze", { json: ANALYZE_OK });
+  let answer;
+  await page.route("**/api/generate-letter", (r) => void (answer = () => r.fulfill({ json: { status: "ok", letter: "For the first bill." } })));
+  await upload(page);
+  await page.getByRole("button", { name: "Analyze bill" }).click();
+  await draftLetter(page);
+  await expect.poll(() => Boolean(answer)).toBe(true);
+  await page.locator('input[type="file"]').setInputFiles({ ...BILL, name: "second.png" });
+  await page.getByRole("button", { name: "Analyze bill" }).click();
+  await expect(page.getByRole("heading", { name: "Your results" })).toBeVisible();
+  const arrived = page.waitForResponse("**/api/generate-letter");
+  await answer();
+  await arrived;
+  await expect(page.getByRole("button", { name: "Generate dispute letter" })).toBeVisible();
+  await expect(page.getByLabel("Generated dispute letter")).toHaveCount(0);
+});
+
+test("a bill with more than 50 lines can still get a letter", async ({ page }) => {
+  const near = Array.from({ length: 60 }, () => line("99213", 100, 91));
+  mockApi(page, "analyze", { json: result([...near, line("70450", 1450, 106.55)]) });
+  const letterCalls = mockApi(page, "generate-letter", { json: { status: "ok", letter: "Dear Billing Office," } });
+  await upload(page);
+  await page.getByRole("button", { name: "Analyze bill" }).click();
+  await expect(page.getByText(/covers up to 50 charges/)).toHaveCount(0);
+  await draftLetter(page);
+  await expect(page.getByLabel("Generated dispute letter")).toBeVisible();
+  expect(letterCalls[0].postDataJSON().line_items).toEqual([{ code: "70450", charged: 1450, units: 1 }]);
+});
+
+test("with more than 50 charges to argue, the letter takes the 50 highest and says so first", async ({ page }) => {
+  mockApi(page, "analyze", { json: result(Array.from({ length: 53 }, (_, i) => line("99213", 300 + i, 100))) });
+  const letterCalls = mockApi(page, "generate-letter", { json: { status: "ok", letter: "Dear Billing Office," } });
+  await upload(page);
+  await page.getByRole("button", { name: "Analyze bill" }).click();
+  await expect(page.getByText(/covers up to 50 charges, and 53 of yours qualify/)).toBeVisible();
+  await draftLetter(page);
+  await expect(page.getByLabel("Generated dispute letter")).toBeVisible();
+  const charged = letterCalls[0].postDataJSON().line_items.map((li) => li.charged);
+  expect(charged).toHaveLength(50);
+  expect(Math.min(...charged)).toBe(303); // the three lowest are left out
+  expect(charged).toEqual([...charged].sort((a, b) => a - b)); // still in bill order
+});
+
+test("typed amounts: only real thousands separators are accepted", async ({ page }) => {
+  const calls = mockApi(page, "lookup", { json: result([line("99213", 1250, 97.78)]) });
+  await page.goto("/analyze");
+  await page.getByRole("button", { name: "Type the codes in yourself" }).click();
+  await page.getByLabel("Code").fill("99213");
+  const amount = page.getByLabel("Amount charged");
+  for (const bad of ["12,50", "1,2,3", "1,25.00", "12 50", ",250", "1250,00", "1.250,00"]) {
+    await amount.fill(bad);
+    await page.getByRole("button", { name: "Check these codes" }).click();
+    await expect(amount, bad).toHaveAttribute("aria-invalid", "true");
+  }
+  expect(calls).toHaveLength(0);
+  for (const [good, sent] of [["1,250.00", 1250], ["$1,250", 1250], [" $ 1250.5 ", 1250.5], ["1,234,567.89", 1234567.89]]) {
+    const before = calls.length;
+    await amount.fill(good);
+    await page.getByRole("button", { name: "Check these codes" }).click();
+    await expect.poll(() => calls.length, { message: good }).toBe(before + 1);
+    expect(calls[before].postDataJSON().line_items[0].charged).toBe(sent);
+    await expect(page.getByRole("heading", { name: "Your results" })).toBeVisible();
+  }
+});
+
+test("the highest multiple shows even when every charge is below Medicare", async ({ page }) => {
+  mockApi(page, "analyze", { json: result([line("99213", 50, 97.78), line("85025", 3, 7.77)]) });
+  await upload(page);
+  await page.getByRole("button", { name: "Analyze bill" }).click();
+  const stat = page.locator("dl").first();
+  await expect(stat).toContainText("0.51×");
+  await expect(stat).toContainText("code 99213");
+});
+
+test("opening the analyzer wakes the server once and sends nothing", async ({ page }) => {
+  const calls = mockApi(page, "warm", { status: 204, body: "" });
+  await page.goto("/analyze");
+  await expect.poll(() => calls.length).toBe(1);
+  expect(calls[0].method()).toBe("POST");
+  expect(calls[0].postData()).toBeNull();
+  await page.getByRole("button", { name: "See a sample analysis" }).click();
+  expect(calls).toHaveLength(1);
 });

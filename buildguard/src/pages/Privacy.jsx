@@ -33,25 +33,27 @@ export default function Privacy() {
           touches it, and what you can ask for. The short version is that your bill is processed in memory and
           discarded when the request finishes.
         </p>
-        <p className="mt-3 text-sm text-muted">Last updated 4 August 2026.</p>
+        <p className="mt-3 text-sm text-muted">Last updated 22 December 2026.</p>
       </div>
 
       <div className="max-w-3xl">
         <Section id="what" title="What we collect, and where it comes from">
           <p>
-            Everything below comes from one source: <strong className="font-semibold text-ink">the file you choose
-            to upload</strong>, plus anything you type into the letter form. Nothing is gathered from data brokers,
+            Everything below comes from you: <strong className="font-semibold text-ink">the file you choose to
+            upload</strong>, the codes, amounts and units you type in yourself, and anything you type into the letter
+            form. Your browser also sends your IP address, as it does to any site. Nothing is gathered from data brokers,
             advertisers, your browser history, or any other third party, and there is no tracking or analytics on
             this site.
           </p>
           <ul className="ml-5 list-disc space-y-2">
             <li>
               <strong className="font-semibold text-ink">Consumer health data</strong> — the bill image or PDF, the
-              text read from it, and the billing codes and dollar amounts extracted. Billing codes can indicate the
+              text read from it, and the billing codes, dollar amounts and units, whether read from your bill or typed in
+              by you. Billing codes can indicate the
               procedures you had, which is why this page exists.
             </li>
             <li>
-              <strong className="font-semibold text-ink">What you type</strong> — optional details for the letter:
+              <strong className="font-semibold text-ink">Letter details</strong> — optional details for the letter:
               your name, the provider, the account number and the statement date. You can leave any of them blank and
               the letter uses placeholders.
             </li>
@@ -74,7 +76,7 @@ export default function Privacy() {
 
         <Section id="retention" title="What is kept, and for how long">
           <p>
-            Your bill and everything derived from it are held in memory for the seconds the request takes, then
+            Your bill, everything derived from it, and anything you type in are held in memory for the seconds the request takes, then
             discarded. They are never written to disk or to a database. There are no accounts and no history, so
             there is nothing to log into and nothing accumulating about you.
           </p>
@@ -130,8 +132,8 @@ export default function Privacy() {
           </div>
           <p>
             The letter step is the only one that sends anything to an AI service, it only happens if you press the
-            button, and it sends figures rather than your bill. If you would rather not involve a third party at
-            all, stop after the results table and write your own letter.
+            button, and it sends figures rather than your bill. If you would rather not involve an AI service,
+            stop after the results table and write your own letter.
           </p>
         </Section>
 
@@ -151,7 +153,7 @@ export default function Privacy() {
           <p>
             In practice the honest answer will almost always be that we hold nothing about you: there are no
             accounts, and your bill was discarded when the request ended, so there is no record to look up, copy,
-            or delete. To withdraw consent, simply stop uploading bills. Nothing is retained that would survive
+            or delete. To withdraw consent, simply stop using the site. Nothing is retained that would survive
             that.
           </p>
         </Section>
