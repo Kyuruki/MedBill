@@ -136,7 +136,8 @@ The OCR-derived and client-supplied text is **untrusted input**. The letter endp
 - **In-memory only.** The upload is read into memory and discarded when the request ends.
   MedBill Analyzer **does not persist** the bill image, the extracted text, or any personal/health
   information to disk or a database, anywhere in the pipeline. PDF rendering is in-memory
-  (PyMuPDF); nothing touches disk.
+  (PyMuPDF), and Tesseract gets each image and returns its text through pipes. Our code
+  writes nothing to disk; `TestBillNeverTouchesDisk` in `tests/test_ocr.py` enforces it.
 - **No accounts, no history, no tracking profile.** IPs are used transiently for rate
   limiting only and are not tied to bill contents.
 - **Third party:** generating a dispute letter sends verified overcharge details (codes,

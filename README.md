@@ -35,7 +35,7 @@ an overcharge it can't confirm.
 | Frontend | React 19 + Vite 8 + Tailwind v4 + React Router 7 (Vercel) |
 | API proxy | Vercel Serverless Functions (`/api`) that keep the Modal URL private |
 | Backend | Python + FastAPI on Modal |
-| OCR / PDF | Tesseract (`pytesseract`) + in-memory PDF rasterization (PyMuPDF) |
+| OCR / PDF | Tesseract over stdin/stdout + in-memory PDF rasterization (PyMuPDF) |
 | Fee-schedule DB | PostgreSQL (Neon) with CMS PFS + CLFS reference data |
 | Letter generation | Claude Haiku (Anthropic) |
 

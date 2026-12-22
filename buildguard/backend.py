@@ -8,8 +8,9 @@ Two-stage bill-analysis pipeline plus a Claude-powered dispute-letter endpoint.
 
 Security / privacy invariants (see SECURITY_FINDINGS.md, SECURITY.md):
   * Nothing derived from a bill ever touches disk: the upload is read straight into
-    memory and PDFs are rasterized in-memory with PyMuPDF (no subprocess, no temp
-    files). No database writes. The two CMS tables are read-only reference data.
+    memory, PDFs are rasterized in-memory with PyMuPDF, and Tesseract gets each image
+    and returns its text through pipes (no temp files). No database writes. The two CMS
+    tables are read-only reference data.
   * Uploads are validated by magic bytes and guarded against decompression bombs
     *before* any heavy processing.
   * The Modal endpoints are only meant to be called by the Vercel proxy; a shared
@@ -28,6 +29,7 @@ import json
 import logging
 import os
 import re
+import subprocess
 import time
 import uuid
 from datetime import date
@@ -67,7 +69,7 @@ COARSE_LOOKUP_PER_MIN = 30
 # Tesseract page segmentation mode 4: one column of text of variable sizes. Itemized
 # bills are read row by row, and the default mode (3) splits a ruled table into column
 # blocks, which dropped the narrow Qty column entirely on real Tesseract 5.3 output.
-OCR_CONFIG = "--psm 4"
+OCR_CONFIG = ("--psm", "4")
 
 LETTER_MODEL = "claude-haiku-4-5-20251001"
 LETTER_MAX_TOKENS = 1500
@@ -86,7 +88,6 @@ image = (
     modal.Image.debian_slim()
     .pip_install(
         "fastapi[standard]==0.138.2",
-        "pytesseract==0.3.13",
         "Pillow==12.2.0",
         "psycopg2-binary==2.9.12",
         "anthropic==0.115.0",
@@ -222,14 +223,33 @@ def sniff_file_type(data: bytes) -> str:
     return "unknown"
 
 
+def run_tesseract(img: Image.Image) -> str:
+    """OCR one image over stdin/stdout, so neither it nor its text is ever a file.
+
+    Don't swap in pytesseract: it hands Tesseract the image and reads the text back
+    through temp files, which breaks the Privacy page's "never written to disk".
+    Raises CalledProcessError if Tesseract fails, OSError if it isn't installed.
+    """
+    if "A" in img.getbands():  # transparent areas would turn black, hiding black text
+        flat = Image.new("RGB", img.size, "white")
+        flat.paste(img, mask=img.getchannel("A"))
+        img = flat
+    elif img.mode not in ("1", "L", "P", "RGB", "I", "I;16"):  # e.g. CMYK, which PNG can't hold
+        img = img.convert("RGB")
+    png = io.BytesIO()
+    img.save(png, format="PNG")
+    done = subprocess.run(
+        ["tesseract", "stdin", "stdout", *OCR_CONFIG], input=png.getvalue(), capture_output=True, check=True
+    )
+    return done.stdout.decode("utf-8")
+
+
 def ocr_image_bytes(data: bytes) -> str:
     """OCR a single raster image held entirely in memory.
 
     Rejects oversized dimensions *before* decoding so a decompression bomb can't
     exhaust memory. Raises HTTPException(400) on unreadable/oversized input.
     """
-    import pytesseract
-
     try:
         img = Image.open(io.BytesIO(data))  # reads header only; size is available
     except (UnidentifiedImageError, OSError):
@@ -241,22 +261,21 @@ def ocr_image_bytes(data: bytes) -> str:
 
     try:
         img.load()
-        return pytesseract.image_to_string(img, config=OCR_CONFIG)
+        return run_tesseract(img)
     except Image.DecompressionBombError:
         raise HTTPException(status_code=400, detail="Image is too large to process.")
-    except (OSError, pytesseract.TesseractError):
+    except (OSError, subprocess.CalledProcessError):
         raise HTTPException(status_code=400, detail="Could not read text from the uploaded image.")
 
 
 def ocr_pdf_bytes(data: bytes) -> str:
-    """OCR a PDF fully in memory with PyMuPDF (no subprocess, no temp files).
+    """OCR a PDF fully in memory: PyMuPDF renders each page, no temp files.
 
     Enforces the page cap up front, and for each page checks the projected bitmap
     size against the pixel/dimension caps *before* rasterizing, so neither a
     many-page nor a single-giant-page PDF is ever fully rendered.
     """
     import fitz  # PyMuPDF
-    import pytesseract
 
     try:
         doc = fitz.open(stream=data, filetype="pdf")
@@ -285,8 +304,8 @@ def ocr_pdf_bytes(data: bytes) -> str:
             pix = page.get_pixmap(dpi=PDF_RENDER_DPI, colorspace=fitz.csRGB, alpha=False)
             img = Image.frombytes("RGB", (pix.width, pix.height), pix.samples)
             try:
-                page_text = pytesseract.image_to_string(img, config=OCR_CONFIG)
-            except pytesseract.TesseractError:
+                page_text = run_tesseract(img)
+            except subprocess.CalledProcessError:
                 page_text = ""
             text_parts.append(f"--- Page {i + 1} ---\n{page_text}")
         return "\n".join(text_parts)
