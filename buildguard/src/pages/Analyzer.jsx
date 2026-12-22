@@ -20,6 +20,8 @@ const NETWORK_MESSAGE = "We couldn't reach the server. Check your connection and
 const SLOW_AFTER_MS = 8000;
 // Matches backend LETTER_MIN_MULTIPLE: the letter argues only "Above reference" and up.
 const LETTER_MIN_MULTIPLE = 2;
+// Matches the proxy and backend MAX_LINE_ITEMS: the most charges one letter can carry.
+const LETTER_MAX_LINES = 50;
 
 const EMPTY_DETAILS = { patient_name: "", provider_name: "", account_no: "", statement_date: "" };
 
@@ -52,6 +54,19 @@ function withUnits(li, units) {
 // A line where the bill seems to show a quantity the person hasn't confirmed yet. Its
 // multiple is for one unit, so it stays out of the summary and the letter until then.
 const unitsPending = (li) => Boolean(li.units_hint && !li.units_confirmed && li.found_in_fee_schedule);
+
+// The lines a letter can argue, reduced to what the server needs (it looks the rates up
+// itself). Past the limit it takes the highest multiples, still in bill order.
+function linesForLetter(lineItems) {
+  const eligible = lineItems.filter(
+    (li) => li.found_in_fee_schedule && !unitsPending(li) && li.overcharge_multiple >= LETTER_MIN_MULTIPLE,
+  );
+  const top = new Set([...eligible].sort((a, b) => b.overcharge_multiple - a.overcharge_multiple).slice(0, LETTER_MAX_LINES));
+  return {
+    count: eligible.length,
+    lines: eligible.filter((li) => top.has(li)).map(({ code, charged, units }) => ({ code, charged, units: units || 1 })),
+  };
+}
 
 // Errors we wrote are safe to show; anything else (a TypeError from fetch, a JSON
 // SyntaxError) is browser text the user can't act on.
@@ -99,6 +114,14 @@ export default function Analyzer() {
   const [letterLoading, setLetterLoading] = useState(false);
   const [letterError, setLetterError] = useState(null);
   const [letter, setLetter] = useState(null);
+  const [letterBasis, setLetterBasis] = useState(null); // the lines and details the letter was drafted from
+  const letterRequest = useRef(0); // goes up with each draft or new bill, so a late reply is dropped
+
+  // The backend sleeps when idle and takes up to 2 minutes to start, so wake it while the
+  // person finds their bill. Sends nothing, and a failure here doesn't matter.
+  useEffect(() => {
+    fetch("/api/warm", { method: "POST" }).catch(() => {});
+  }, []);
 
   const inputRef = useRef(null);
   const retryRef = useRef(false);
@@ -110,21 +133,27 @@ export default function Analyzer() {
   );
 
   const summary = useMemo(() => {
-    const overcharged = lineItems.filter((li) => li.found_in_fee_schedule && li.overcharge_amount > 0 && !unitsPending(li));
-    const top = overcharged.reduce((best, li) => (!best || li.overcharge_multiple > best.overcharge_multiple ? li : best), null);
+    const compared = lineItems.filter((li) => li.found_in_fee_schedule && !unitsPending(li));
+    const top = compared.reduce((best, li) => (!best || li.overcharge_multiple > best.overcharge_multiple ? li : best), null);
     return {
       pendingCount: lineItems.filter(unitsPending).length,
       maxCode: top?.code ?? null,
-      letterCount: overcharged.filter((li) => li.overcharge_multiple >= LETTER_MIN_MULTIPLE).length,
       total: lineItems.length,
       verifiedCount: lineItems.filter((li) => li.found_in_fee_schedule).length,
       totalCharged: lineItems.reduce((s, li) => s + (li.charged || 0), 0),
       // No summed "total overcharge": nearly every US charge sits above the Medicare
       // reference rate, so summing the gap reads as money owed back when it isn't.
       // The highest multiple is the number that actually says something.
-      maxMultiple: overcharged.reduce((m, li) => Math.max(m, li.overcharge_multiple || 0), 0),
+      maxMultiple: top?.overcharge_multiple ?? null,
     };
   }, [lineItems]);
+
+  const forLetter = useMemo(() => linesForLetter(lineItems), [lineItems]);
+  const sentDetails = Object.fromEntries(Object.entries(details).map(([k, v]) => [k, v.trim() || null]));
+  const basis = { lines: JSON.stringify(forLetter.lines), details: JSON.stringify(sentDetails) };
+  let outdated = null;
+  if (letterBasis && letterBasis.lines !== basis.lines) outdated = "units";
+  else if (letterBasis && letterBasis.details !== basis.details) outdated = "details";
 
   // On a phone the results render a full screen below the button: bring them into
   // view and put focus on their heading so keyboard/AT users land there too.
@@ -155,6 +184,10 @@ export default function Analyzer() {
     setSource(null);
     setLetter(null);
     setLetterError(null);
+    setLetterLoading(false);
+    letterRequest.current += 1;
+    // The next bill may be someone else's: don't carry a name or account number over.
+    setDetails(EMPTY_DETAILS);
   }
 
   function handleFile(next) {
@@ -253,7 +286,8 @@ export default function Analyzer() {
   }
 
   async function handleGenerateLetter() {
-    if (summary.letterCount === 0 || sample) return;
+    if (forLetter.count === 0 || sample) return;
+    const request = ++letterRequest.current;
     setLetterLoading(true);
     setLetterError(null);
     setLetter(null);
@@ -262,19 +296,22 @@ export default function Analyzer() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          line_items: lineItems,
+          line_items: forLetter.lines,
           source: source === "manual" ? "manual" : "scan",
-          ...Object.fromEntries(Object.entries(details).map(([k, v]) => [k, v.trim() || null])),
+          ...sentDetails,
         }),
       });
       if (!response.ok) throw await readError(response, "We couldn't generate the letter. Please try again.");
       const data = await response.json();
-      if (data.letter) setLetter(data.letter);
-      else setLetterError(data.message || "No letter was generated.");
+      if (request !== letterRequest.current) return;
+      if (data.letter) {
+        setLetter(data.letter);
+        setLetterBasis(basis);
+      } else setLetterError(data.message || "No letter was generated.");
     } catch (err) {
-      setLetterError(errorText(err, "We couldn't generate the letter. Please try again."));
+      if (request === letterRequest.current) setLetterError(errorText(err, "We couldn't generate the letter. Please try again."));
     } finally {
-      setLetterLoading(false);
+      if (request === letterRequest.current) setLetterLoading(false);
     }
   }
 
@@ -415,7 +452,9 @@ export default function Analyzer() {
             <LetterPanel
               // New result, fresh panel: the units tick belongs to the lines it was given for.
               key={result.request_id || source}
-              canGenerate={summary.letterCount > 0}
+              canGenerate={forLetter.count > 0}
+              tooMany={forLetter.count > LETTER_MAX_LINES ? forLetter.count : 0}
+              outdated={outdated}
               pendingUnits={summary.pendingCount}
               source={source}
               sample={sample}

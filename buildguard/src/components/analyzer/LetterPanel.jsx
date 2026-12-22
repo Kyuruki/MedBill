@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { Button } from "../ui.jsx";
+import { Button, Callout } from "../ui.jsx";
 
 const FIELDS = [
   { key: "patient_name", label: "Your name", autoComplete: "name" },
@@ -30,6 +30,8 @@ function Field({ label, hint, value, onChange, autoComplete = "off" }) {
 
 export default function LetterPanel({
   canGenerate,
+  tooMany = 0, // how many charges qualify, when that's more than one letter can carry
+  outdated = null, // what changed since the letter was drafted: "units" or "details"
   pendingUnits = 0,
   source,
   sample,
@@ -143,6 +145,12 @@ export default function LetterPanel({
               letter includes only charges at 2× the CMS reference rate or more (Above and Far above), and asks the
               provider to explain or adjust them.
             </p>
+            {tooMany > 0 && (
+              <p className="mt-2 max-w-prose text-sm font-medium text-ink">
+                A letter covers up to 50 charges, and {tooMany} of yours qualify, so it will use the 50 with the highest
+                multiples.
+              </p>
+            )}
 
             <div className="mt-5 grid gap-4 sm:grid-cols-2">
               {FIELDS.map((f) => (
@@ -184,7 +192,7 @@ export default function LetterPanel({
                 <Button type="button" size="lg" onClick={draft} disabled={loading || needsUnitsCheck} aria-busy={loading}>
                   {loading ? "Drafting…" : "Generate dispute letter"}
                 </Button>
-                {loading && <p className="mt-2 text-sm text-muted">This usually takes 5 to 15 seconds.</p>}
+                {loading && <p className="mt-2 text-sm text-muted">This usually takes 5 to 15 seconds, longer if the server has been idle.</p>}
               </div>
             )}
           </>
@@ -198,6 +206,18 @@ export default function LetterPanel({
 
       {letter != null && (
         <div className="mt-6 print:mt-0">
+          <div role="status" className="print:hidden">
+            {outdated && (
+              <Callout tone="warn" title="This letter is out of date" className="mb-4 max-w-2xl">
+                {outdated === "details"
+                  ? "You changed your details after it was drafted, so it may still show the earlier ones. "
+                  : "You changed the units after it was drafted, so its figures no longer match your results. "}
+                {canGenerate
+                  ? "Draft it again below, or correct it yourself before sending."
+                  : "With those units, no charge is 2× or more any longer, so there may be nothing to send."}
+              </Callout>
+            )}
+          </div>
           <p className="mb-3 text-xs text-muted print:hidden">
             You can edit the letter in the box below. Copy, download, and print use your edited version.
             {/\[[^\]]+\]/.test(letter) && " Before sending, replace anything in [square brackets] with your details."}{" "}
@@ -228,14 +248,16 @@ export default function LetterPanel({
           {/* A textarea prints clipped to its box, so print a plain copy instead. */}
           <div className="hidden whitespace-pre-wrap text-[11pt] leading-relaxed text-black print:block">{letter}</div>
 
-          <div className="mt-6 border-t border-line pt-4 print:hidden">
-            <Button type="button" variant="secondary" onClick={draft} disabled={loading} aria-busy={loading}>
-              {loading ? "Drafting…" : "Draft again"}
-            </Button>
-            <p className="mt-2 text-xs text-muted">
-              Starts over with a new letter. Each new draft counts toward your 5 letters an hour.
-            </p>
-          </div>
+          {canGenerate && (
+            <div className="mt-6 border-t border-line pt-4 print:hidden">
+              <Button type="button" variant="secondary" onClick={draft} disabled={loading} aria-busy={loading}>
+                {loading ? "Drafting…" : "Draft again"}
+              </Button>
+              <p className="mt-2 text-xs text-muted">
+                Starts over with a new letter. Each new draft counts toward your 5 letters an hour.
+              </p>
+            </div>
+          )}
         </div>
       )}
     </section>

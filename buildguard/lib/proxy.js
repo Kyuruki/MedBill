@@ -58,6 +58,10 @@ export const MODAL_LETTER_URL =
 export const MODAL_LOOKUP_URL =
   process.env.MODAL_LOOKUP_URL || "https://kyuruki--billguard-lookup.modal.run";
 
+// Long enough for Modal to start from idle (92 s is the slowest seen), and under the 120 s
+// maxDuration in vercel.json, so people get our message rather than a platform error.
+export const PROXY_TIMEOUT_MS = 115_000;
+
 export const MAX_LINE_ITEMS = 50;
 
 // Whitelist a JSON body's line items down to what the backend trusts: code, charged,

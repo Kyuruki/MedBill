@@ -106,6 +106,15 @@ class TestEnrichWithFeeSchedule:
         assert item["overcharge_amount"] == 12.69
         assert item["overcharge_multiple"] == 1.54
 
+    @pytest.mark.parametrize("charged,rate,units,shown", [
+        (19.95, 5.0, 2, 2.0),  # Math.round gives 2, so the page offers a letter
+        (12.5, 100.0, 1, 0.13),  # an exact tie: Python's round() gives 0.12
+        (19.94, 5.0, 2, 1.99),
+    ])
+    def test_multiples_round_the_way_the_page_rounds_them(self, enrich, charged, rate, units, shown):
+        [item] = enrich([{"code": "99213", "charged": charged, "units": units}], pfs={"99213": (rate, False)})
+        assert item["overcharge_multiple"] == shown
+
     def test_missing_units_count_as_one(self, enrich):
         [item] = enrich([{"code": "70450", "charged": 500.0}], pfs={"70450": (106.55, False)})
         assert item["units"] == 1

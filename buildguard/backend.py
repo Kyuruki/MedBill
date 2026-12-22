@@ -27,6 +27,7 @@ import hmac
 import io
 import json
 import logging
+import math
 import os
 import re
 import subprocess
@@ -57,8 +58,9 @@ MAX_UNITS = 999                          # cap client-supplied units per line
 # matches the UI's "Above reference" band: commercial rates routinely run ~2x Medicare
 # (RAND, KFF), so arguing a 1.2x charge is arguing an ordinary price.
 LETTER_MIN_MULTIPLE = 2.0
-FUNCTION_TIMEOUT_S = 60                  # hard ceiling per Modal invocation
-ANTHROPIC_TIMEOUT_S = 25                 # x2 attempts stays inside FUNCTION_TIMEOUT_S
+FUNCTION_TIMEOUT_S = 110                 # hard ceiling per Modal invocation; under the proxy's 115 s
+DB_CONNECT_TIMEOUT_S = 15
+ANTHROPIC_TIMEOUT_S = 45                 # x2 attempts, after the database, stays inside FUNCTION_TIMEOUT_S
 
 # Coarse per-container rate caps (defense-in-depth; the Vercel proxy holds the real,
 # tighter per-IP limits). Best-effort: state is per Modal container, lost on cold start.
@@ -66,13 +68,17 @@ COARSE_ANALYZE_PER_MIN = 30
 COARSE_LETTER_PER_HOUR = 15
 COARSE_LOOKUP_PER_MIN = 30
 
+# How long an idle analyze container stays up. The analyzer page wakes it on opening
+# (api/warm.js), and Modal's default of 60 s would often end before the upload.
+ANALYZE_IDLE_S = 300
+
 # Tesseract page segmentation mode 4: one column of text of variable sizes. Itemized
 # bills are read row by row, and the default mode (3) splits a ruled table into column
 # blocks, which dropped the narrow Qty column entirely on real Tesseract 5.3 output.
 OCR_CONFIG = ("--psm", "4")
 
 LETTER_MODEL = "claude-haiku-4-5-20251001"
-LETTER_MAX_TOKENS = 1500
+LETTER_MAX_TOKENS = 4000  # room for MAX_LINE_ITEMS charges at about 60 tokens each
 
 # Harden Pillow against decompression bombs process-wide.
 Image.MAX_IMAGE_PIXELS = MAX_IMAGE_PIXELS
@@ -386,7 +392,7 @@ def enrich_with_fee_schedule(line_items: list[dict]) -> list[dict]:
 
     codes = [item["code"] for item in line_items]
 
-    conn = psycopg2.connect(os.environ["DATABASE_URL"], connect_timeout=15)
+    conn = psycopg2.connect(os.environ["DATABASE_URL"], connect_timeout=DB_CONNECT_TIMEOUT_S)
     try:
         with conn.cursor() as cur:
             cur.execute(
@@ -459,7 +465,9 @@ def enrich_with_fee_schedule(line_items: list[dict]) -> list[dict]:
                 "rate_source": source,
                 "medicare_rate": medicare_rate,  # per unit
                 "overcharge_amount": round(item["charged"] - reference, 2),
-                "overcharge_multiple": round(item["charged"] / reference, 2),
+                # Rounds halves up like Math.round in Analyzer.jsx, not like round(), so
+                # the page and the letter agree on which charges reach 2x.
+                "overcharge_multiple": math.floor(item["charged"] / reference * 100 + 0.5) / 100,
             }
         )
     return enriched
@@ -648,7 +656,9 @@ def build_letter_user_content(req: GenerateLetterRequest, verified: list[dict]) 
 # Endpoints
 # ---------------------------------------------------------------------------
 
-@app.function(secrets=[SECRET_NEON, SECRET_PROXY_AUTH], timeout=FUNCTION_TIMEOUT_S)
+@app.function(
+    secrets=[SECRET_NEON, SECRET_PROXY_AUTH], timeout=FUNCTION_TIMEOUT_S, scaledown_window=ANALYZE_IDLE_S
+)
 @modal.fastapi_endpoint(method="POST")
 async def analyze(request: Request):
     """OCR + regex extraction + CMS fee-schedule enrichment.
@@ -730,6 +740,9 @@ async def generate_letter(request: Request):
             system=LETTER_SYSTEM_PROMPT,
             messages=[{"role": "user", "content": user_content}],
         )
+        if message.stop_reason == "max_tokens":  # cut off mid-letter: worse than no letter
+            logger.error("generate_letter truncated request_id=%s", request_id)
+            raise HTTPException(status_code=502, detail="The letter came back incomplete. Please try again.")
         logger.info("generate_letter ok request_id=%s", request_id)
         return {"status": "ok", "request_id": request_id, "letter": clean_letter(message.content[0].text)}
     except HTTPException:
