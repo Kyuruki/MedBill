@@ -62,7 +62,7 @@ buildguard/
   public/       Static assets, icons, robots.txt, sitemap.xml, llms.txt, og.png
   backend.py    Modal app "billguard": analyze, generate_letter, health
   vercel.json   Security headers + SPA rewrite + function config
-  CLAUDE.md     Source-of-truth developer docs (architecture, run, deploy, gotchas)
+  CLAUDE.md     Developer notes: commands, product decisions, traps, deploying
 ```
 
 ## Run locally
@@ -77,6 +77,9 @@ npm run lint
 npm test           # vitest unit tests (proxy, rate limiter, /api handlers)
 npm run test:e2e   # Playwright browser tests (first run: npx playwright install chromium)
 ```
+
+`bash scripts/check.sh` from the repo root runs lint, vitest, the build and pytest in one go,
+installing anything missing.
 
 Backend tests run with pytest: Stage 1 extraction, fee-schedule enrichment, validation,
 sanitization, the endpoint contracts, upload guards, and real Tesseract OCR on generated

@@ -57,6 +57,15 @@ stack traces, paths, or secrets are ever returned to the client.
   overcharges from the CMS tables, so the letter only ever cites verified figures.
 - Response: `{ status, request_id, letter }` or `{ status, letter: null, message }`.
 
+### `POST /api/lookup` → Modal `lookup`
+- For codes the patient types in when a bill won't scan. No upload and no AI.
+- Request: JSON `{ line_items }`, 1 to 50 items. The proxy reduces each to `code`,
+  `charged` and `units` (if given) and forwards with `X-Proxy-Secret` + `X-Client-IP`.
+- Validation (backend): `code` is 5 digits, `charged` is 0 to 10,000,000, `units` is a
+  whole number from 1 to 999 (default 1). Anything else gets a generic **400**.
+- Rates come only from the CMS tables; client-supplied rates never pass the proxy.
+- Response: `{ status, request_id, line_items[], line_items_found }`. Nothing is stored.
+
 ### `GET` Modal `health`
 - Public liveness probe; no secret required; returns no sensitive data.
 
@@ -71,6 +80,7 @@ UI-friendly `{ detail }` message.
 |----------------------|--------------------------|--------------------------------|
 | `/api/analyze`       | 10 / minute, 50 / day    | 30 / minute                    |
 | `/api/generate-letter` | 5 / hour               | 15 / hour                      |
+| `/api/lookup`        | 20 / minute, 200 / day   | 30 / minute                    |
 
 **Durable since 2026-08-04.** Counters live in the Neon `rate_limit` table and are
 incremented atomically with a single `INSERT … ON CONFLICT DO UPDATE`, so they hold across
@@ -147,10 +157,19 @@ Applied site-wide: **Content-Security-Policy** (`default-src 'self'`, no inline 
 
 - **Python** deps are pinned in the Modal image and checked against OSV — no known
   advisories (as of 2026-06-30).
-- **npm:** the only advisories are **`vite`** and **`@babel/core`**, both **dev/build-time,
-  Windows-only** tools — they do not run in production (the deployed site is static assets
-  + serverless functions). No non-breaking upgrade is currently available; tracked for a
-  future major bump.
+- **npm:** `npm audit` reports **0 vulnerabilities** (as of 2026-12-21). That day's
+  `npm audit fix` cleared 17 packages with advisories, without `--force` or any change to
+  `package.json`.
+  - **Shipped to browsers:** only `react-router` (with `react-router-dom`). One of its
+    advisories applied here: slow matching of paths with very long runs of slashes
+    (GHSA-x8j4-g9rr-8j87), where a crafted link could briefly freeze the visitor's own tab.
+    The rest need server rendering, RSC, or router features this app doesn't use.
+  - **`/api` functions:** none. `formidable` and `@neondatabase/serverless` had no advisories.
+  - **Build, test and lint tools only:** the other 15, including both criticals (`vite`'s
+    development server and `cross-spawn` on Windows). They matter on a developer's machine,
+    not on the live site.
+- `npm audit --omit=dev` overstates exposure: `@tailwindcss/vite` is listed under
+  `dependencies`, so it counts `vite` and `postcss` as production packages.
 
 ## Secrets
 
