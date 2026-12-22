@@ -1,0 +1,33 @@
+{
+  "permissions": {
+    "deny": [
+      "Edit(/scripts/check.sh)",
+      "Edit(/.claude/hooks/**)",
+      "Edit(/.claude/settings*.json)",
+      "Bash(python* *load_fees.py*)",
+      "Bash(python* *load_clfs.py*)",
+      "Bash(.venv/bin/python* *load_fees.py*)",
+      "Bash(.venv/bin/python* *load_clfs.py*)",
+      "Bash(buildguard/.venv/bin/python* *load_fees.py*)",
+      "Bash(buildguard/.venv/bin/python* *load_clfs.py*)"
+    ],
+    "ask": [
+      "Bash(*modal* deploy *)"
+    ]
+  },
+  "hooks": {
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash",
+            "args": ["${CLAUDE_PROJECT_DIR}/.claude/hooks/on-stop.sh"],
+            "timeout": 300,
+            "statusMessage": "Running scripts/check.sh"
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -4,8 +4,7 @@ This folder contains the MedBill Analyzer application (frontend, `/api` proxy, a
 `backend.py`).
 
 - **Project overview, setup, and deploy steps:** see the [root README](../README.md).
-- **Developer source-of-truth** (architecture, two-stage pipeline, endpoints, secrets, DB,
-  run/deploy, gotchas): [CLAUDE.md](./CLAUDE.md).
+- **Developer notes** (commands, product decisions, traps, deploying): [CLAUDE.md](./CLAUDE.md).
 - **Security model, endpoint contract, rate limits, data handling:** [SECURITY.md](./SECURITY.md).
 - **Working checklist / phase log:** [PLAN.md](./PLAN.md).
 
