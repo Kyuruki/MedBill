@@ -264,6 +264,89 @@ class TestExtractLineItems:
         assert [i["code"] for i in items] == ["99213", "70450", "36415"]
         assert [i["charged"] for i in items] == [250.0, 1450.0, 22.0]
 
+    # --- An amount is not a code ---
+
+    @pytest.mark.parametrize("line", ["Charges this visit $12345.00", "J1100 Infusion 11/01/2026 12345.00", "12345.000 $250.00"])
+    def test_an_amount_without_a_comma_is_not_also_the_code(self, line):
+        assert backend.extract_line_items(line) == []
+
+    def test_the_code_is_found_after_an_amount_without_a_comma(self):
+        [item] = backend.extract_line_items("$12345.00 27447 Knee replacement")
+        assert (item["code"], item["charged"]) == ("27447", 12345.0)
+
+    # --- Money taken off the bill is not a charge ---
+
+    @pytest.mark.parametrize("amount", [
+        "-250.00", "-$250.00", "$-250.00", "\u2212$250.00", "250.00-", "$250.00-", "(250.00)", "($250.00)", "$(250.00)",
+        "(-250.00)", "250.00CR", "$250.00 CR", "250.00 cr", "visit:-250.00", "| -250.00 |", "-$1,250.00 $0.00",
+    ])
+    def test_a_credit_is_not_a_charge(self, amount):
+        assert backend.extract_line_items(f"99213 Office visit {amount}") == []
+
+    @pytest.mark.parametrize("line", ["Payments 45219 $50.00", "Adjustments 99213 $50.00", "TOTALS 45219 $50.00"])
+    def test_plural_non_item_lines_are_rejected(self, line):
+        assert backend.extract_line_items(line) == []
+
+    @pytest.mark.parametrize("rest", [
+        "$250.00 -$50.00 $200.00",    # charge, adjustment, balance
+        "$250.00 (50.00) 200.00",
+        "250.00 -250.00",
+        "- $250.00",                  # a dash between columns
+        "-- 250.00 --",
+        "visit-$250.00",
+        "( $250.00 )",                # borders read as brackets
+        "($250.00",
+        "250.00 - 50.00",
+    ])
+    def test_a_charge_next_to_a_dash_or_credit_is_still_a_charge(self, rest):
+        [item] = backend.extract_line_items(f"99213 Office {rest}")
+        assert item["charged"] == 250.0
+
+    # --- Two letters before a code are not always a state ---
+
+    @pytest.mark.parametrize("line, code", [
+        ("CT 70450 Head $1,450.00", "70450"),
+        ("MR 70551 Brain $1,450.00", "70551"),
+        ("ER 99284 $1,450.00", "99284"),
+        ("11/01/2026 HC 85025 $1,450.00", "85025"),
+        ("11/01/2026 J Example MD 99213 $1,450.00", "99213"),
+        ("11/01/2026 J Example PA 99213 $1,450.00", "99213"),
+    ])
+    def test_two_letters_that_are_not_a_state_keep_the_line(self, line, code):
+        [item] = backend.extract_line_items(line)
+        assert (item["code"], item["charged"]) == (code, 1450.0)
+
+    @pytest.mark.parametrize("line", ["NO. 45219 $250.00", "Claim No 45219 $250.00", "PO 45219 $250.00"])
+    def test_a_numbered_reference_is_not_a_code(self, line):
+        assert backend.extract_line_items(line) == []
+
+    @pytest.mark.parametrize("place", ["HARTFORD CT 06103", "Baltimore, Md. 21201", "ERIE PA 16501", "SAN JUAN PR 00901", "DC 20001-1234", "PALIKIR FM 96941"])
+    def test_real_zips_are_still_not_codes(self, place):
+        assert backend.extract_line_items(f"{place} $1,240.00") == []
+
+    # --- Numbers with two decimals that are not money ---
+
+    @pytest.mark.parametrize("rest", [
+        "11.01.2026 $90.00",          # a date
+        "11.01.26 90.00",
+        "vaccine 0.25 mL $90.00",     # a dose
+        "vaccine 0.25  mL $90.00",
+        "2.50mg 90.00",
+        "1.25 MG/ML $90.00",
+        "saline 0.90% $90.00",
+    ])
+    def test_dates_and_doses_are_not_the_charge(self, rest):
+        [item] = backend.extract_line_items(f"90685 {rest}")
+        assert (item["charged"], item["allowed_on_bill"]) == (90.0, None)
+
+    def test_a_date_before_the_code_is_not_the_charge(self):
+        [item] = backend.extract_line_items("11.01.26 85025 CBC $90.00")
+        assert item["charged"] == 90.0
+
+    @pytest.mark.parametrize("amount", ["$1.250.00", "$1.250,00"])
+    def test_a_dot_for_the_thousands_comma_is_not_read_as_a_dollar(self, amount):
+        assert backend.extract_line_items(f"70450 CT head {amount}") == []
+
 
 class TestUnitsHint:
     @pytest.mark.parametrize("line, hint", [

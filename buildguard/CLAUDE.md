@@ -33,7 +33,7 @@ Anonymous medical bill checker, live at https://medbill.kyuruki.cc. OCR reads a 
 
 ## Traps
 
-- **Money and code parsing** (`MONEY_PATTERN`, `NON_ITEM_LINE`, `ZIP_AFTER_STATE`): each odd-looking part fixes a real misread, such as $12,345 read as $345, or a ZIP read as a billing code. Read the comments before simplifying.
+- **Money and code parsing** (`CODE_PATTERN`, `MONEY_PATTERN`, `is_credit`, `NON_ITEM_LINE`, `ZIP_AFTER_STATE`): each odd-looking part fixes a real misread, such as $12,345 read as $345, a credit read as a charge, or a ZIP read as a billing code. Read the comments before simplifying.
 - **Units:** `medicare_rate` is per unit. OCR'd lines count as 1 unit, and a spotted quantity is only offered to the user, never applied, because layouts vary too much to trust.
 - **`professional_only` codes** price only the interpretation, so they use the lab schedule or come back Unverified.
 - **Rates run about 1.7% high**, because they average the 109 Medicare localities. Don't call them "the national rate" without saying so.
