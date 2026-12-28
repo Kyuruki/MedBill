@@ -80,6 +80,13 @@
     scroll-margin-top: 5rem;
   }
 
+  /* Nobody can open a closed <details> on paper, so print what's inside. */
+  @media print {
+    details::details-content {
+      content-visibility: visible;
+    }
+  }
+
   @media (prefers-reduced-motion: reduce) {
     html {
       scroll-behavior: auto;

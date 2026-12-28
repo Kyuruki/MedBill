@@ -89,7 +89,7 @@ function UnitsHint({ li, onUnits }) {
       <p>
         Your bill may show {li.units_hint} units on this line. The figures above are for 1 unit until you confirm.
       </p>
-      <p className="mt-1 flex flex-wrap gap-x-4 gap-y-1">
+      <p className="mt-1 flex flex-wrap gap-x-4 gap-y-1 print:hidden">
         <button type="button" onClick={() => onUnits(li.index, li.units_hint)} className={HINT_BUTTON}>
           Use {li.units_hint} units
         </button>
@@ -121,7 +121,7 @@ const LEGEND = [
 
 function Legend({ showCheck }) {
   return (
-    <details className="rounded-[var(--radius-card)] border border-line px-4 py-3 text-sm text-ink-soft" open>
+    <details className="print:break-inside-avoid rounded-[var(--radius-card)] border border-line px-4 py-3 text-sm text-ink-soft" open>
       <summary className="cursor-pointer font-medium text-ink">What the labels mean</summary>
       <ul className="mt-3 space-y-2">
         {LEGEND.filter(([status]) => showCheck || status !== "check").map(([status, text]) => (
@@ -171,7 +171,7 @@ function EmptyState({ onRetry, onManual }) {
         <li>If you photograph it: flat, well lit, the whole page in frame, no glare.</li>
         <li>Dental bills aren't supported: their D-codes have no CMS reference rate.</li>
       </ul>
-      <div className="mt-5 flex flex-wrap gap-3">
+      <div className="mt-5 flex flex-wrap gap-3 print:hidden">
         {onRetry && (
           <Button type="button" variant="secondary" onClick={onRetry}>
             Try another file
@@ -200,7 +200,7 @@ export default function ResultsTable({ lineItems, summary, onRetry, onManual, on
 
   return (
     <div className="space-y-6">
-      <dl className="grid grid-cols-2 gap-x-6 gap-y-5 rounded-[var(--radius-card)] border border-line bg-paper-2 p-5 sm:grid-cols-3">
+      <dl className="print:break-inside-avoid grid grid-cols-2 gap-x-6 gap-y-5 rounded-[var(--radius-card)] border border-line bg-paper-2 p-5 sm:grid-cols-3">
         <Stat label="Total charged" value={money(summary.totalCharged)} />
         <Stat
           label="Highest vs. reference"
@@ -220,7 +220,7 @@ export default function ResultsTable({ lineItems, summary, onRetry, onManual, on
         {rows.map(({ li, status }) => (
           <li
             key={li.index}
-            className={`rounded-[var(--radius-card)] border p-4 ${status === "far" ? "border-flag/30 bg-flag-bg/40" : "border-line"}`}
+            className={`print:break-inside-avoid rounded-[var(--radius-card)] border p-4 ${status === "far" ? "border-flag/30 bg-flag-bg/40" : "border-line"}`}
           >
             <div className="flex items-center justify-between gap-3">
               <span>
@@ -265,7 +265,7 @@ export default function ResultsTable({ lineItems, summary, onRetry, onManual, on
         tabIndex={0}
         className="hidden overflow-x-auto rounded-[var(--radius-card)] border border-line sm:block"
       >
-        <table className="w-full min-w-[40rem] border-collapse text-left">
+        <table className="w-full min-w-[40rem] border-collapse text-left print:min-w-0 print:[&_:is(th,td)]:px-2">
           <caption className="sr-only">
             Each billing code and its general kind of service, with its units, the amount charged, the CMS Medicare reference rate for those units, the
             charge as a multiple of that rate, and its status, in the order they appear on the bill.
@@ -280,9 +280,9 @@ export default function ResultsTable({ lineItems, summary, onRetry, onManual, on
               <th scope="col" className="px-4 py-3 font-medium">Status</th>
             </tr>
           </thead>
-          <tbody className="tnums font-mono text-sm">
+          <tbody className="print:break-before-avoid tnums font-mono text-sm">
             {rows.map(({ li, status }) => (
-              <tr key={li.index} className={status === "far" ? "bg-flag-bg/40" : ""}>
+              <tr key={li.index} className={`print:break-inside-avoid ${status === "far" ? "bg-flag-bg/40" : ""}`}>
                 <th scope="row" className="border-t border-line px-4 py-3 font-semibold text-ink">
                   {li.code}
                   <Kind code={li.code} />
