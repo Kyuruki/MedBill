@@ -105,9 +105,10 @@ export default function Analyzer() {
   const [file, setFile] = useState(null);
   const [analyzing, setAnalyzing] = useState(false);
   const [slow, setSlow] = useState(false);
-  const [analyzeError, setAnalyzeError] = useState(null); // { text, fromLookup, id }, set through showError
+  const [analyzeError, setAnalyzeError] = useState(null); // { text, failed, id }, set through showError
   const [result, setResult] = useState(null);
   const [sameAgain, setSameAgain] = useState(false); // the file these results came from was chosen again
+  const [codesEdited, setCodesEdited] = useState(false); // typed codes changed since these results
   // Where the current result came from: "scan" (upload), "manual" (typed in) or "sample".
   const [source, setSource] = useState(null);
   const sample = source === "sample";
@@ -132,6 +133,7 @@ export default function Analyzer() {
   }, []);
 
   const inputRef = useRef(null);
+  const analyzeRef = useRef(null);
   const retryRef = useRef(false);
   const resultsRef = useRef(null);
 
@@ -186,12 +188,25 @@ export default function Analyzer() {
     };
   }, [working]);
 
-  function clearResults() {
+  // "Try another file" goes from the page once a file is chosen, taking focus with it. If that
+  // analysis fails, put focus by the error, unless the person moved on to something else.
+  useEffect(() => {
+    if (analyzeError?.failed === "analyze" && document.activeElement === document.body)
+      analyzeRef.current?.focus({ preventScroll: true });
+  }, [analyzeError]);
+
+  // Drops the reply being waited for, if any. Results already here stay.
+  function stopWaiting() {
     resultRequest.current += 1;
     setAnalyzing(false);
     setLookingUp(false);
-    setResult(null);
     setSameAgain(false);
+  }
+
+  function clearResults() {
+    stopWaiting();
+    setResult(null);
+    setCodesEdited(false);
     setUnitEdits({});
     setSource(null);
     setLetter(null);
@@ -204,8 +219,9 @@ export default function Analyzer() {
   }
 
   // A new id each time puts the message on the page afresh, so a repeat of it is announced too.
-  function showError(text, fromLookup = false) {
-    setAnalyzeError((last) => ({ text, fromLookup, id: (last?.id ?? 0) + 1 }));
+  // `failed` is the request it came from, "analyze" or "lookup", if it came from one.
+  function showError(text, failed = null) {
+    setAnalyzeError((last) => ({ text, failed, id: (last?.id ?? 0) + 1 }));
   }
 
   function handleFile(next) {
@@ -224,19 +240,22 @@ export default function Analyzer() {
     const retrying = retryRef.current;
     retryRef.current = false;
     if (retrying && next && !problem) {
+      if (!sameFile(next, file)) clearResults();
       setFile(next);
       analyzeFile(next);
       return;
     }
     // The same bill again: its results, units and letter (or the reading of it) still stand.
     if (sameFile(next, file) && (analyzing || result)) {
+      if (lookingUp) stopWaiting(); // back to this bill, so its results mustn't be replaced
       setSameAgain(!analyzing);
       return;
     }
     setFile(next);
     // Results belong to the file they came from; don't leave them under a new name.
     // With no file, only stop waiting for the one being read: finished work stays.
-    if (next || analyzing) clearResults();
+    if (next) clearResults();
+    else if (analyzing) stopWaiting();
   }
 
   function showSample() {
@@ -248,9 +267,12 @@ export default function Analyzer() {
   }
 
   function handleAnalyze() {
+    if (analyzing) return; // the button is only aria-disabled then, because disabling it drops its focus
     analyzeFile(file);
   }
 
+  // Any results here came from this same file, so they're only replaced once new ones arrive:
+  // a failed repeat loses nothing.
   async function analyzeFile(file) {
     if (file && !ACCEPTED_TYPES.includes(file.type)) {
       showError(WRONG_TYPE_MESSAGE);
@@ -262,7 +284,7 @@ export default function Analyzer() {
     }
     if (!file) return;
     setAnalyzeError(null);
-    clearResults();
+    stopWaiting();
     setAnalyzing(true);
     const request = resultRequest.current;
     try {
@@ -272,18 +294,19 @@ export default function Analyzer() {
       if (!response.ok) throw await readError(response, "We couldn't analyze this bill. Please try again.");
       const data = await response.json();
       if (request !== resultRequest.current) return;
-      setResult(data);
+      clearResults();
+      setResult({ ...data, id: request });
       setSource("scan");
     } catch (err) {
-      if (request === resultRequest.current) showError(errorText(err, "We couldn't analyze this bill. Please try again."));
-    } finally {
-      if (request === resultRequest.current) setAnalyzing(false);
+      if (request !== resultRequest.current) return;
+      showError(errorText(err, "We couldn't analyze this bill. Please try again."), "analyze");
+      setAnalyzing(false);
     }
   }
 
   function openManual() {
     // An empty result has nothing to keep; leaving it would show under the form.
-    if (result && !lineItems.length) clearResults();
+    if (result && !lineItems.length && !working) clearResults();
     // Switching to typing: drop the file that didn't work, so its controls don't linger.
     if (!lineItems.length) {
       setFile(null);
@@ -300,14 +323,23 @@ export default function Analyzer() {
 
   // The check being made, or the error from the last one, is about the values before this edit.
   function handleManualEdit() {
-    if (lookingUp) clearResults();
-    if (analyzeError?.fromLookup) setAnalyzeError(null);
+    if (lookingUp) stopWaiting();
+    if (source === "manual") setCodesEdited(true);
+    if (analyzeError?.failed === "lookup") setAnalyzeError(null);
   }
 
   async function handleLookup(items) {
+    const typed = JSON.stringify(items);
     setAnalyzeError(null);
-    setFile(null);
-    clearResults();
+    // Keep results that came from these same codes, or from the file still named above, until new
+    // ones arrive. Results for other codes would look like the answer to these.
+    if (source === "scan" || (result && result.typed === typed)) {
+      stopWaiting();
+      setCodesEdited(false);
+    } else {
+      setFile(null);
+      clearResults();
+    }
     setLookingUp(true);
     const request = resultRequest.current;
     try {
@@ -319,12 +351,14 @@ export default function Analyzer() {
       if (!response.ok) throw await readError(response, "We couldn't check those codes. Please try again.");
       const data = await response.json();
       if (request !== resultRequest.current) return;
-      setResult(data);
+      setFile(null);
+      clearResults();
+      setResult({ ...data, id: request, typed });
       setSource("manual");
     } catch (err) {
-      if (request === resultRequest.current) showError(errorText(err, "We couldn't check those codes. Please try again."), true);
-    } finally {
-      if (request === resultRequest.current) setLookingUp(false);
+      if (request !== resultRequest.current) return;
+      showError(errorText(err, "We couldn't check those codes. Please try again."), "lookup");
+      setLookingUp(false);
     }
   }
 
@@ -359,7 +393,7 @@ export default function Analyzer() {
   }
 
   // With a letter on screen, printing the page prints just the letter.
-  const hideOnPrint = letter ? "print:hidden" : "";
+  const hideOnPrint = letter && !working ? "print:hidden" : "";
 
   let status = "";
   if (analyzing) {
@@ -370,6 +404,10 @@ export default function Analyzer() {
     status = slow
       ? "Still working. The server was idle and is starting up, which can take up to 2 minutes. Keep this page open."
       : "Checking your codes…";
+  } else if (result && analyzeError?.failed) {
+    status = `Your earlier results${file ? ` for ${file.name}` : ""} are still below.`;
+  } else if (codesEdited) {
+    status = "You changed the codes, so the results below are for the codes you checked before.";
   } else if (result && !sample && summary.total === 0) {
     status = "We couldn't find any billing lines in that file.";
   } else if (result && !sample) {
@@ -396,6 +434,7 @@ export default function Analyzer() {
         <div className="mt-8 max-w-2xl">
           <UploadPanel
             ref={inputRef}
+            analyzeRef={analyzeRef}
             file={file}
             onChoose={() => (retryRef.current = false)}
             onFile={handleFile}
@@ -449,7 +488,9 @@ export default function Analyzer() {
       </div>
 
       {result && (
-        <div className="mt-12 space-y-10 print:mt-0">
+        // Hidden while a repeat runs, since new results would replace anything changed meanwhile.
+        // Still mounted, so if it fails everything comes back as it was.
+        <div hidden={working} className="mt-12 space-y-10 print:mt-0">
           <div className={hideOnPrint}>
             <h2
               ref={resultsRef}
@@ -487,7 +528,7 @@ export default function Analyzer() {
             <div className="mt-6">
               <ResultsTable
                 // A new result remounts the table, so Units boxes start from the new lines.
-                key={result.request_id || source}
+                key={result.id ?? source}
                 lineItems={lineItems}
                 summary={summary}
                 onRetry={() => {
@@ -504,7 +545,7 @@ export default function Analyzer() {
           {summary.total > 0 && (
             <LetterPanel
               // New result, fresh panel: the units tick belongs to the lines it was given for.
-              key={result.request_id || source}
+              key={result.id ?? source}
               canGenerate={forLetter.count > 0}
               tooMany={forLetter.count > LETTER_MAX_LINES ? forLetter.count : 0}
               outdated={outdated}

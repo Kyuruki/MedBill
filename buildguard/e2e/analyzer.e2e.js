@@ -1335,3 +1335,220 @@ test("choosing a file with a very long name again doesn't widen a phone page", a
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   expect(overflow).toBeLessThanOrEqual(0);
 });
+
+const REPEAT_FAILURES = [
+  ["a server error", (r) => r.fulfill({ status: 500, json: { detail: "The analysis failed." } }), "The analysis failed."],
+  ["a rate limit", (r) => r.fulfill({ status: 429, headers: { "Retry-After": "600" }, json: { detail: "Too many uploads." } }), "try again in about 10 minutes"],
+  ["no signal", (r) => r.abort("internetdisconnected"), "We couldn't reach the server."],
+];
+const unitsFor = (page, code) => page.getByLabel(`Units for ${code}`).filter({ visible: true }); // a card on phones, a table row above that
+
+// Changes Units, fills in a name, drafts a letter and edits it; returns a check that it's all still there.
+async function doWork(page) {
+  mockApi(page, "generate-letter", { json: { status: "ok", letter: "Dear Billing Office," } });
+  await unitsFor(page, "70450").fill("3");
+  await page.getByLabel("Your name").fill("Made-up Name");
+  await draftLetter(page);
+  await page.getByLabel("Generated dispute letter").fill("My edited letter.");
+  return async () => {
+    await expect(unitsFor(page, "70450")).toHaveValue("3");
+    await expect(page.getByLabel("Your name")).toHaveValue("Made-up Name");
+    await expect(page.getByLabel("Generated dispute letter")).toHaveValue("My edited letter.");
+  };
+}
+
+for (const [why, fail, message] of REPEAT_FAILURES) {
+  test(`analyzing the same bill again and failing (${why}) keeps the results, units and edited letter`, async ({ page }) => {
+    const held = await heldAnalyses(page);
+    await upload(page);
+    const analyze = page.getByRole("button", { name: "Analyze bill" });
+    await analyze.click();
+    await expect.poll(() => held.length).toBe(1);
+    await held[0].fulfill({ json: ANALYZE_OK });
+    const workIsThere = await doWork(page);
+
+    await analyze.focus();
+    await page.keyboard.press("Enter");
+    await expect.poll(() => held.length).toBe(2);
+    await page.keyboard.press("Enter"); // already analyzing: must not send another
+    // A new analysis would replace anything changed now, so there's nothing to change.
+    await expect(page.getByLabel("Generated dispute letter")).toBeHidden();
+    await fail(held[1]);
+    await expect(page.getByRole("alert").filter({ hasText: message })).toBeVisible();
+    await workIsThere();
+    await expect(page.getByText("Your earlier results for bill.png are still below.")).toBeVisible();
+    await expect(page.getByText(/Analysis complete/)).toHaveCount(0);
+    await expect(page.getByText("Selected: bill.png")).toBeVisible();
+    await expect(analyze).toBeFocused();
+    expect(held).toHaveLength(2);
+
+    // One that works starts afresh, even if the reply carries the same id.
+    await page.keyboard.press("Enter");
+    await expect.poll(() => held.length).toBe(3);
+    await held[2].fulfill({ json: ANALYZE_OK });
+    await expect(page.getByRole("heading", { name: "Your results" })).toBeFocused();
+    await expect(unitsFor(page, "70450")).toHaveValue("1");
+    await expect(page.getByLabel("Your name")).toHaveValue("");
+    await expect(page.getByLabel(/I checked each line's Units/)).not.toBeChecked();
+    await expect(page.getByLabel("Generated dispute letter")).toHaveCount(0);
+    await expect(page.getByText(message)).toHaveCount(0);
+  });
+}
+
+test("a first analysis that fails leaves keyboard focus on its button", async ({ page }) => {
+  mockApi(page, "analyze", { status: 500, json: { detail: "The analysis failed." } });
+  await upload(page);
+  const analyze = page.getByRole("button", { name: "Analyze bill" });
+  await analyze.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByText("The analysis failed.")).toBeVisible();
+  await expect(analyze).toBeFocused();
+  await expect(page.getByText(/Your earlier results/)).toHaveCount(0);
+});
+
+for (const [which, name, kept] of [["the same", "bill.png", 1], ["a new", "better.png", 0]]) {
+  test(`"Try another file" with ${which} file, when it fails, leaves focus on Analyze`, async ({ page }) => {
+    const held = await heldAnalyses(page);
+    await page.goto("/analyze");
+    await dropFile(page, SAME);
+    await page.getByRole("button", { name: "Analyze bill" }).click();
+    await expect.poll(() => held.length).toBe(1);
+    await held[0].fulfill({ json: result([]) });
+    const chooser = page.waitForEvent("filechooser");
+    await page.getByRole("button", { name: "Try another file" }).press("Enter");
+    await chooser;
+    // Hands over the file as the picker would, keeping its saved time.
+    await page.locator('input[type="file"]').evaluate((el, [n, f]) => {
+      const dt = new DataTransfer();
+      dt.items.add(new File(["made up"], n, { type: f.mimeType, lastModified: f.lastModified }));
+      el.files = dt.files;
+      el.dispatchEvent(new Event("change", { bubbles: true }));
+    }, [name, SAME]);
+    await expect.poll(() => held.length).toBe(2);
+    await held[1].fulfill({ status: 500, json: { detail: "The analysis failed." } });
+    await expect(page.getByText("The analysis failed.")).toBeVisible();
+    await expect(page.getByText(`Selected: ${name}`)).toBeVisible();
+    await expect(page.getByRole("heading", { name: "No billing lines found" })).toHaveCount(kept);
+    await expect(page.getByRole("button", { name: "Analyze bill" })).toBeFocused();
+  });
+}
+
+test("cancelling the file picker while the same bill is analyzed again keeps the earlier work", async ({ page }) => {
+  const held = await heldAnalyses(page);
+  await upload(page);
+  await page.getByRole("button", { name: "Analyze bill" }).click();
+  await expect.poll(() => held.length).toBe(1);
+  await held[0].fulfill({ json: ANALYZE_OK });
+  const workIsThere = await doWork(page);
+  await page.getByRole("button", { name: "Analyze bill" }).click();
+  await expect.poll(() => held.length).toBe(2);
+  await page.locator('input[type="file"]').setInputFiles([]);
+  await workIsThere();
+});
+
+const EDITED = "You changed the codes, so the results below are for the codes you checked before.";
+
+test("editing typed-in codes after their results says so, until they're checked again", async ({ page }) => {
+  mockApi(page, "lookup", { json: result([line("99213", 250, 91)]) });
+  await page.goto("/analyze");
+  await page.getByRole("button", { name: "Type the codes in yourself" }).click();
+  await page.getByLabel("Code").fill("99213");
+  await page.getByLabel("Amount charged").fill("250");
+  const check = page.getByRole("button", { name: "Check these codes" });
+  await check.click();
+  await expect(page.getByText(/Analysis complete/)).toBeVisible();
+  await page.getByLabel("Amount charged").fill("300");
+  await expect(page.getByText(EDITED)).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Your results" })).toBeVisible();
+  await check.click();
+  await expect(page.getByText(/Analysis complete/)).toBeVisible();
+  await expect(page.getByText(EDITED)).toHaveCount(0);
+});
+
+test("choosing the open bill again while typed-in codes are checked goes back to the bill", async ({ page }) => {
+  mockApi(page, "analyze", { json: ANALYZE_OK });
+  const held = [];
+  await page.route("**/api/lookup", (r) => void held.push(r));
+  await page.goto("/analyze");
+  await dropFile(page, SAME);
+  await page.getByRole("button", { name: "Analyze bill" }).click();
+  const workIsThere = await doWork(page);
+  await page.getByRole("button", { name: "Type the codes in yourself" }).click();
+  await page.getByLabel("Code").fill("85025");
+  await page.getByLabel("Amount charged").fill("90");
+  await page.getByRole("button", { name: "Check these codes" }).click();
+  await expect.poll(() => held.length).toBe(1);
+  await dropFile(page, SAME);
+  await expect(page.getByText(/is already open, so nothing was cleared/)).toBeVisible();
+  await workIsThere();
+  const arrived = page.waitForResponse("**/api/lookup");
+  await held[0].fulfill({ json: result([line("85025", 90, 7.77)]) });
+  await arrived;
+  await workIsThere();
+});
+
+test("checking the same codes again and failing keeps the work; other codes don't inherit it", async ({ page }) => {
+  const held = [];
+  await page.route("**/api/lookup", (r) => void held.push(r));
+  await page.goto("/analyze");
+  await page.getByRole("button", { name: "Type the codes in yourself" }).click();
+  await page.getByLabel("Code").fill("70450");
+  const amount = page.getByLabel("Amount charged");
+  await amount.fill("1450");
+  const check = page.getByRole("button", { name: "Check these codes" });
+  const failed = page.getByText("The check failed.");
+  const fail = { status: 500, json: { detail: "The check failed." } };
+  await check.click();
+  await expect.poll(() => held.length).toBe(1);
+  await held[0].fulfill({ json: result([line("70450", 1450, 106.55)]) });
+  const workIsThere = await doWork(page);
+
+  await check.click();
+  await expect.poll(() => held.length).toBe(2);
+  await held[1].fulfill(fail);
+  await expect(failed).toBeVisible();
+  await workIsThere();
+  await expect(check).toBeFocused();
+
+  // Editing a line during a repeat only stops that check, and says what the results are for.
+  await check.click();
+  await expect.poll(() => held.length).toBe(3);
+  await amount.fill("1500");
+  await workIsThere();
+  await expect(page.getByText(EDITED)).toBeVisible();
+  await expect(page.getByText(/Analysis complete/)).toHaveCount(0);
+
+  await check.click();
+  await expect.poll(() => held.length).toBe(4);
+  await held[3].fulfill(fail);
+  await expect(failed).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Your results" })).toHaveCount(0);
+});
+
+test("a failed check of typed-in codes keeps an uploaded bill's work with its file; one that works replaces both", async ({ page }) => {
+  mockApi(page, "analyze", { json: ANALYZE_OK });
+  const held = [];
+  await page.route("**/api/lookup", (r) => void held.push(r));
+  await upload(page);
+  await page.getByRole("button", { name: "Analyze bill" }).click();
+  const workIsThere = await doWork(page);
+  await page.getByRole("button", { name: "Type the codes in yourself" }).click();
+  await page.getByLabel("Code").fill("85025");
+  await page.getByLabel("Amount charged").fill("90");
+  const check = page.getByRole("button", { name: "Check these codes" });
+  await check.click();
+  await expect.poll(() => held.length).toBe(1);
+  await held[0].fulfill({ status: 500, json: { detail: "The check failed." } });
+  await expect(page.getByText("The check failed.")).toBeVisible();
+  await workIsThere();
+  await expect(page.getByText("Selected: bill.png")).toBeVisible();
+  await expect(page.getByText("Your earlier results for bill.png are still below.")).toBeVisible();
+
+  await check.click();
+  await expect.poll(() => held.length).toBe(2);
+  await held[1].fulfill({ json: result([line("85025", 90, 7.77)]) });
+  await expect(page.getByText("Checked using the codes and amounts you typed in.")).toBeVisible();
+  await expect(page.getByText(/Selected:/)).toHaveCount(0);
+  await expect(page.getByLabel("Generated dispute letter")).toHaveCount(0);
+  await expect(page.getByLabel("Your name")).toHaveValue("");
+});
