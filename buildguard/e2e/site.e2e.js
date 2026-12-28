@@ -140,3 +140,32 @@ for (const width of [320, 390]) {
     expect(right).toBeLessThanOrEqual(width);
   });
 }
+
+// The address doesn't change, so without help the link looks broken.
+for (const [path, name] of [["/faq", "FAQ"], ["/", "MedBill Analyzer"], ["/analyze", "Analyze a bill"]]) {
+  test(`the footer link to the current page (${path}) goes back to its top`, async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" }); // no smooth scroll still running at Enter
+    await page.route("**/api/**", (route) => route.fulfill({ json: {} }));
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(path);
+    await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+    await page.getByRole("contentinfo").getByRole("link", { name, exact: true }).focus();
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+    await page.keyboard.press("Enter");
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
+    await expect(page.locator("main")).toBeFocused();
+    await expect(page).toHaveURL(new RegExp(`${path}$`));
+  });
+}
+
+test("opening the footer's current page in a new tab leaves this one where it is", async ({ page }) => {
+  await page.goto("/faq");
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+  const link = page.getByRole("contentinfo").getByRole("link", { name: "FAQ" });
+  await link.focus();
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+  const [tab] = await Promise.all([page.context().waitForEvent("page"), link.click({ modifiers: ["ControlOrMeta"] })]);
+  await tab.close();
+  expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+  await expect(link).toBeFocused();
+});

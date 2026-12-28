@@ -128,3 +128,105 @@ test("choosing another page closes the menu and moves focus to its content", asy
   await expect(menu(page)).toBeHidden();
   await expect(page.locator("main")).toBeFocused();
 });
+
+// Focus must not land on page content that the open menu covers (WCAG 2.2 SC 2.4.11).
+for (const viewport of [{ width: 320, height: 568 }, { width: 390, height: 844 }]) {
+  const size = `${viewport.width}x${viewport.height}`;
+
+  test(`at ${size} tabbing past the menu's last link closes it and shows where focus went`, async ({ page }) => {
+    await openMenu(page, "/", viewport);
+    for (let i = 0; i < LINKS.length; i++) await page.keyboard.press("Tab");
+    await expect(menu(page).getByRole("link", { name: LINKS.at(-1) })).toBeFocused();
+    await page.keyboard.press("Tab");
+    const first = page.locator("main").getByRole("link").first();
+    await expect(first).toBeFocused();
+    await expect(menu(page)).toBeHidden();
+    // Measure once the smooth scroll has stopped.
+    await first.evaluate(async () => {
+      for (let still = 0, last = window.scrollY; still < 30; last = window.scrollY) {
+        await new Promise((r) => requestAnimationFrame(r));
+        still = window.scrollY === last ? still + 1 : 0;
+      }
+    });
+    const header = await page.getByRole("banner").boundingBox();
+    expect((await first.boundingBox()).y).toBeGreaterThanOrEqual(header.y + header.height);
+    await expect(first).toBeInViewport({ ratio: 1 });
+  });
+}
+
+test("Shift+Tab from the menu reaches its button and the brand link with the menu still open", async ({ page }) => {
+  await openMenu(page, "/faq");
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Shift+Tab");
+  await expect(page.getByRole("button", { name: "Close menu" })).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  await expect(page.getByRole("link", { name: "MedBill Analyzer home" })).toBeFocused();
+  await expect(menu(page)).toBeVisible();
+});
+
+// Closing on a press would move the page under the pointer, and the click would miss.
+test("with the menu open, clicking a link on the page still follows it", async ({ page }) => {
+  await openMenu(page, "/");
+  await page.keyboard.press("Tab");
+  const link = page.locator("main").getByRole("link", { name: "How it works" }).first();
+  const box = await link.boundingBox();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await expect(link).toBeFocused();
+  await expect(menu(page)).toBeVisible();
+  await page.mouse.up();
+  await expect(page).toHaveURL(/\/how-it-works$/);
+  await expect(menu(page)).toBeHidden();
+});
+
+test("turning the phone to a width without the menu closes it and keeps focus in the header", async ({ page }) => {
+  await openMenu(page, "/faq");
+  await page.keyboard.press("Tab");
+  await page.setViewportSize({ width: 844, height: 390 });
+  await expect(page.getByRole("link", { name: "MedBill Analyzer home" })).toBeFocused();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.getByRole("button", { name: "Open menu" })).toBeVisible();
+  await expect(menu(page)).toBeHidden();
+});
+
+test("turning the phone to a width that still has the menu leaves it open", async ({ page }) => {
+  await openMenu(page, "/faq", { width: 320, height: 568 });
+  await page.keyboard.press("Tab");
+  await page.setViewportSize({ width: 568, height: 320 });
+  await expect(menu(page).getByRole("link", { name: LINKS[0] })).toBeFocused();
+  await expect(page.getByRole("button", { name: "Close menu" })).toBeVisible();
+});
+
+for (const [how, open] of [["Enter", (b) => b.press("Enter")], ["a click", (b) => b.click()]]) {
+  test(`turning the phone straight after opening the menu with ${how} keeps focus in the header`, async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/faq");
+    await open(page.getByRole("button", { name: "Open menu" }));
+    await expect(menu(page)).toBeVisible();
+    await page.setViewportSize({ width: 844, height: 390 });
+    await expect(page.getByRole("link", { name: "MedBill Analyzer home" })).toBeFocused();
+  });
+}
+
+// A screen reader moves focus without sending Tab.
+test("focus moved into the page without Tab closes the menu", async ({ page }) => {
+  await openMenu(page, "/faq");
+  const question = page.locator("main summary").first();
+  await question.focus();
+  await expect(question).toBeFocused();
+  await expect(menu(page)).toBeHidden();
+});
+
+test("the footer link to the current page closes the open menu", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/faq");
+  const link = page.getByRole("contentinfo").getByRole("link", { name: "FAQ" });
+  await link.scrollIntoViewIfNeeded();
+  await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+  await page.getByRole("button", { name: "Open menu" }).click();
+  await expect(menu(page)).toBeVisible();
+  await link.click();
+  await expect(page.locator("main")).toBeFocused();
+  await expect(menu(page)).toBeHidden();
+});
