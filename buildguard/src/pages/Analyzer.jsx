@@ -99,6 +99,12 @@ async function readError(response, fallback) {
 const sameFile = (a, b) =>
   Boolean(a && b) && a.name === b.name && a.type === b.type && a.size === b.size && a.lastModified === b.lastModified;
 
+// A long file name would push the message after it off a phone: keep its start and its end.
+function shortName(name) {
+  const chars = [...name];
+  return chars.length > 40 ? `${chars.slice(0, 22).join("").trimEnd()}…${chars.slice(-15).join("").trimStart()}` : name;
+}
+
 const LINK = "font-medium text-brand-700 underline underline-offset-2 hover:text-brand-900";
 
 export default function Analyzer() {
@@ -231,7 +237,7 @@ export default function Analyzer() {
     // A refused file changes nothing already here, so name it: the error isn't about the file on screen.
     if (problem && (working || result)) {
       retryRef.current = false;
-      showError(`${next.name}: ${problem}`);
+      showError(`${shortName(next.name)}: ${problem}`);
       return;
     }
     if (problem) showError(problem);
@@ -310,10 +316,11 @@ export default function Analyzer() {
     // Switching to typing: drop the file that didn't work, so its controls don't linger.
     if (!lineItems.length) {
       setFile(null);
-      setAnalyzeError(null);
+      // The form still holds the codes that failed, so keep saying why.
+      if (analyzeError?.failed !== "lookup") setAnalyzeError(null);
     }
     setManualOpen(true);
-    // Wait for the form to render, then put the cursor in its first field.
+    // Wait for the form to show, then put the cursor in its first field.
     requestAnimationFrame(() => {
       const first = document.querySelector("#manual-entry input");
       first?.scrollIntoView({ block: "center" });
@@ -465,8 +472,9 @@ export default function Analyzer() {
             </ul>
           )}
 
-          <div id="manual-entry" className="mt-4 empty:hidden">
-            {manualOpen && <ManualEntry onSubmit={handleLookup} onEdit={handleManualEdit} submitting={lookingUp} />}
+          {/* Closing only hides the form, so what was typed stays with its check and results. */}
+          <div id="manual-entry" hidden={!manualOpen} className="mt-4">
+            <ManualEntry onSubmit={handleLookup} onEdit={handleManualEdit} submitting={lookingUp} />
           </div>
 
           {/* Live regions stay rendered (empty:mt-0, not display:none) so screen
