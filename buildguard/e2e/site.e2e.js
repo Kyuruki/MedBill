@@ -98,12 +98,45 @@ test("printing the FAQ prints every answer, open or closed", async ({ page }) =>
   await expect(answers.filter({ visible: true })).toHaveCount(1);
 });
 
-for (const path of ["/faq/", "/FAQ"]) {
+for (const path of ["/faq/", "/FAQ", "/%66aq"]) {
   test(`${path} is the FAQ page, so it has the FAQ title and isn't marked as missing`, async ({ page }) => {
     await page.goto(path);
     await expect(page.getByRole("heading", { name: "Questions, answered plainly" })).toBeVisible();
     await expect(page).toHaveTitle("FAQ | MedBill Analyzer");
     await expect(page.locator('link[rel="canonical"]')).toHaveAttribute("href", "https://medbill.kyuruki.cc/faq");
     await expect(page.locator('meta[name="robots"]')).toHaveCount(0);
+  });
+}
+
+test("an encoded slash isn't the FAQ page, so it's titled and marked as missing", async ({ page }) => {
+  await page.goto("/faq%2F");
+  await expect(page.getByRole("heading", { name: "Page not found" })).toBeVisible();
+  await expect(page).toHaveTitle("Page not found | MedBill Analyzer");
+  await expect(page.locator('meta[name="robots"]')).toHaveAttribute("content", "noindex");
+});
+
+test("going back to a missing page says that it's missing, not the home page's name", async ({ page }) => {
+  await page.goto("/nowhere");
+  await page.getByRole("link", { name: "MedBill" }).first().click();
+  const spoken = page.locator("div.sr-only[aria-live=polite]");
+  await expect(spoken).toHaveText(/^MedBill Analyzer/);
+  await page.goBack();
+  await expect(page.getByRole("heading", { name: "Page not found" })).toBeVisible();
+  await expect(spoken).toHaveText("Page not found | MedBill Analyzer");
+});
+
+for (const width of [320, 390]) {
+  test(`with text at 200% the home page's opening isn't cut off at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto("/");
+    await page.addStyleTag({ content: "html { font-size: 200%; }" });
+    await page.evaluate(() => document.fonts.ready);
+    // The section clips what sticks out, so measure the text itself, line by line.
+    const right = await page.getByRole("region", { name: /Find the charges/ }).evaluate((section) => {
+      const range = document.createRange();
+      range.selectNodeContents(section);
+      return Math.max(...[...range.getClientRects()].filter((r) => r.width).map((r) => r.right));
+    });
+    expect(right).toBeLessThanOrEqual(width);
   });
 }

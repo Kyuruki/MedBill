@@ -1,5 +1,5 @@
 import { useLocation } from "react-router-dom";
-import { PAGE_META, SITE, pagePath } from "../content.js";
+import { PAGE_META, SITE, pagePath, pageTitle } from "../content.js";
 
 // Per-route <title> + canonical via React 19 native metadata. The static description +
 // OG/Twitter brand defaults live in index.html (so no-JS social unfurlers get a valid
@@ -8,12 +8,11 @@ import { PAGE_META, SITE, pagePath } from "../content.js";
 export default function Seo() {
   const pathname = pagePath(useLocation().pathname);
   const known = Object.prototype.hasOwnProperty.call(PAGE_META, pathname);
-  const title = known ? PAGE_META[pathname].title : "Page not found | MedBill Analyzer";
   const canonical = known ? SITE.url + (pathname === "/" ? "" : pathname) : SITE.url;
 
   return (
     <>
-      <title>{title}</title>
+      <title>{pageTitle(pathname)}</title>
       <link rel="canonical" href={canonical} />
       {!known && <meta name="robots" content="noindex" />}
     </>

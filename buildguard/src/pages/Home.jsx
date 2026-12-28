@@ -33,7 +33,9 @@ export default function Home() {
       {/* Hero: the thesis is the highlighter. A bill, one line marked, the app beside it. */}
       <section aria-labelledby="hero-heading" className="overflow-hidden border-b border-line bg-paper-2">
         <Container className="grid items-center gap-6 pt-14 sm:pt-20 lg:grid-cols-[1fr_1fr] lg:gap-2 lg:py-20">
-          <div className="relative z-10">
+          {/* wrap-anywhere: at large text sizes the headline's longest word is wider than a phone, and
+              the section would cut off everything here at the right. */}
+          <div className="relative z-10 wrap-anywhere">
             <Eyebrow>Itemized bill check</Eyebrow>
             <h1
               id="hero-heading"
