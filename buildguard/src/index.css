@@ -74,6 +74,12 @@
     border-radius: 3px;
   }
 
+  /* Stop focused controls from scrolling in behind the sticky header (4rem + border),
+     which hid them when tabbing backwards. The rest is room for the focus ring. */
+  :is(main, footer) :is(a, button, summary, video) {
+    scroll-margin-top: 5rem;
+  }
+
   @media (prefers-reduced-motion: reduce) {
     html {
       scroll-behavior: auto;

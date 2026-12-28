@@ -15,7 +15,7 @@ export function Eyebrow({ children, className = "" }) {
 }
 
 const buttonBase =
-  "inline-flex items-center justify-center gap-2 rounded-lg font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-55";
+  "inline-flex items-center justify-center gap-2 rounded-lg font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-55 aria-disabled:cursor-not-allowed aria-disabled:opacity-55";
 const buttonSizes = {
   md: "px-5 py-2.5 text-[0.95rem]",
   lg: "px-6 py-3 text-base",

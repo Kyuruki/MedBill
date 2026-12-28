@@ -40,12 +40,13 @@ export default function LetterPanel({
   onGenerate,
   loading,
   letter,
+  drafted, // the latest draft, a new object each time; drafted.letter is its unedited text
   onLetterChange,
   error,
 }) {
   const letterRef = useRef(null);
-  const hadLetter = useRef(false);
-  const original = useRef(null); // the letter as drafted, to tell whether it was edited
+  const draftRef = useRef(null); // whichever draft button is showing
+  const errorRef = useRef(null);
   const flashTimer = useRef(null);
   const [copyMsg, setCopyMsg] = useState("");
   // Quantities can't always be read from an upload, so a scan's letter waits for this tick.
@@ -53,15 +54,23 @@ export default function LetterPanel({
   const needsUnitsCheck = source === "scan" && !unitsChecked;
   const checkId = useId();
 
+  // True while focus is where drafting left it: on the button, or nowhere (the button is
+  // replaced when the first letter arrives, and Safari doesn't focus clicked buttons).
+  const stillWaiting = () => [draftRef.current, document.body].includes(document.activeElement);
+
   // Focus the letter when one arrives (not on every keystroke while editing it), so
-  // keyboard/AT users land on it.
+  // keyboard/AT users land on it, unless they moved on to something else.
   useEffect(() => {
-    if (letter != null && !hadLetter.current) {
-      original.current = letter;
-      letterRef.current?.focus();
-    }
-    hadLetter.current = letter != null;
-  }, [letter]);
+    if (drafted && stillWaiting()) letterRef.current?.focus();
+  }, [drafted]);
+
+  // The error shows below the button, so on a phone it can land off screen. Bring it up
+  // only if the button is still in view: otherwise the person has scrolled away.
+  useEffect(() => {
+    const button = draftRef.current?.getBoundingClientRect();
+    if (error && button && button.bottom > 0 && button.top < window.innerHeight && stillWaiting())
+      errorRef.current?.scrollIntoView({ block: "nearest" });
+  }, [error]);
 
   useEffect(() => () => clearTimeout(flashTimer.current), []);
 
@@ -74,9 +83,10 @@ export default function LetterPanel({
   // Redrafting replaces the letter, so it asks first when the letter was edited (each
   // draft also counts toward the hourly limit).
   function draft() {
+    if (loading) return; // the buttons are only aria-disabled then, because disabling one drops its focus
     if (
       letter != null &&
-      letter !== original.current &&
+      letter !== drafted?.letter &&
       !window.confirm("Draft a new letter? This replaces your edited letter and uses one of your 5 drafts an hour.")
     )
       return;
@@ -189,7 +199,7 @@ export default function LetterPanel({
 
             {letter == null && (
               <div className="mt-4">
-                <Button type="button" size="lg" onClick={draft} disabled={loading || needsUnitsCheck} aria-busy={loading}>
+                <Button ref={draftRef} type="button" size="lg" onClick={draft} disabled={needsUnitsCheck} aria-disabled={loading} aria-busy={loading}>
                   {loading ? "Drafting…" : "Generate dispute letter"}
                 </Button>
                 {loading && <p className="mt-2 text-sm text-muted">This usually takes 5 to 15 seconds, longer if the server has been idle.</p>}
@@ -197,11 +207,6 @@ export default function LetterPanel({
             )}
           </>
         )}
-
-        {/* Assertive: a letter error should interrupt. */}
-        <div aria-live="assertive" role="alert" className="mt-4 empty:mt-0">
-          {error && <p className="text-sm font-medium text-flag">{error}</p>}
-        </div>
       </div>
 
       {letter != null && (
@@ -240,26 +245,34 @@ export default function LetterPanel({
             ref={letterRef}
             aria-label="Generated dispute letter"
             value={letter}
+            readOnly={loading} // a new draft would overwrite anything typed now
             onChange={(e) => onLetterChange(e.target.value)}
             spellCheck
             rows={18}
-            className="block max-h-[70vh] min-h-[20rem] w-full resize-y rounded-[var(--radius-card)] border border-line bg-paper-2 p-6 text-[0.95rem] leading-relaxed text-ink [field-sizing:content] focus-visible:border-brand-500 print:hidden"
+            className="block max-h-[70vh] min-h-[20rem] w-full resize-y rounded-[var(--radius-card)] border border-line bg-paper-2 p-6 text-[0.95rem] leading-relaxed text-ink [field-sizing:content] read-only:cursor-not-allowed read-only:text-muted focus-visible:border-brand-500 print:hidden"
           />
           {/* A textarea prints clipped to its box, so print a plain copy instead. */}
           <div className="hidden whitespace-pre-wrap text-[11pt] leading-relaxed text-black print:block">{letter}</div>
 
           {canGenerate && (
             <div className="mt-6 border-t border-line pt-4 print:hidden">
-              <Button type="button" variant="secondary" onClick={draft} disabled={loading} aria-busy={loading}>
+              <Button ref={draftRef} type="button" variant="secondary" onClick={draft} aria-disabled={loading} aria-busy={loading}>
                 {loading ? "Drafting…" : "Draft again"}
               </Button>
               <p className="mt-2 text-xs text-muted">
-                Starts over with a new letter. Each new draft counts toward your 5 letters an hour.
+                {loading
+                  ? "This usually takes 5 to 15 seconds, longer if the server has been idle."
+                  : "Starts over with a new letter. Each new draft counts toward your 5 letters an hour."}
               </p>
             </div>
           )}
         </div>
       )}
+
+      {/* Last, so it shows by whichever button was pressed. Assertive: a letter error should interrupt. */}
+      <div ref={errorRef} aria-live="assertive" role="alert" className="mt-4 scroll-mb-4 empty:mt-0 print:hidden">
+        {error && <p className="text-sm font-medium text-flag">{error}</p>}
+      </div>
     </section>
   );
 }
