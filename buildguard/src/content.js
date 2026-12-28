@@ -84,6 +84,9 @@ export const PAGE_META = {
 
 export const DEFAULT_META = PAGE_META["/"];
 
+// The router also accepts "/faq/" and "/FAQ", so look pages up by their plain path.
+export const pagePath = (pathname) => pathname.toLowerCase().replace(/\/+$/, "") || "/";
+
 // The disclaimer. Used in the footer, the tool, and Privacy.
 export const DISCLAIMER =
   "MedBill Analyzer is an informational tool, not legal, medical, or financial advice. It is not affiliated with CMS, Medicare, or any insurer. Medicare reference rates are a benchmark, not a statement of what you owe. Verify against your own bill and plan before acting.";
