@@ -125,6 +125,9 @@ export default function ManualEntry({ onSubmit, onEdit, submitting }) {
                 onClick={() => {
                   onEdit();
                   setRows((rs) => rs.filter((x) => x.id !== r.id));
+                  // This button goes with its line, so focus the next line's code, or the one before it.
+                  const near = rows[i + 1] ?? rows[i - 1];
+                  requestAnimationFrame(() => document.getElementById(`${baseId}-${near.id}-code`)?.focus());
                 }}
                 className="mt-6 rounded-lg px-2 py-2 text-sm font-medium text-brand-700 hover:bg-brand-50"
                 aria-label={`Remove line ${i + 1}`}

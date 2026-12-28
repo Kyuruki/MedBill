@@ -1028,6 +1028,20 @@ test("adding or removing a line while codes are checked drops that check too", a
   await expect(page.getByLabel("Code")).toHaveValue("99213");
 });
 
+test("removing a typed-in line moves keyboard focus to the next line, or the one before", async ({ page }) => {
+  await page.goto("/analyze");
+  await page.getByRole("button", { name: "Type the codes in yourself" }).click();
+  for (const code of ["99213", "80053", "85025"]) {
+    if (code !== "99213") await page.getByRole("button", { name: "Add another line" }).click();
+    await page.getByLabel("Code").last().fill(code);
+  }
+  const focused = page.locator("input:focus");
+  await page.getByRole("button", { name: "Remove line 2" }).press("Enter");
+  await expect(focused).toHaveValue("85025");
+  await page.getByRole("button", { name: "Remove line 2" }).press("Enter");
+  await expect(focused).toHaveValue("99213");
+});
+
 test("a failed code check leaves keyboard focus on its button, and Enter retries", async ({ page }) => {
   const held = await heldLookup(page);
   await expect(page.getByRole("button", { name: "Checking…" })).toBeDisabled();
