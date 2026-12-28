@@ -28,12 +28,12 @@ export default function Faq() {
       {/* Native <details>: keyboard-operable and screen-reader friendly with no JS. */}
       <div className="mt-10 max-w-3xl divide-y divide-line border-y border-line">
         {FAQ.map((item, i) => (
-          <details key={i} className="group">
+          <details key={i} className="group print:break-inside-avoid">
             <summary className="flex list-none cursor-pointer items-center justify-between gap-4 py-5 text-left font-semibold text-ink marker:content-[''] [&::-webkit-details-marker]:hidden">
               <span>{item.q}</span>
               <svg
                 viewBox="0 0 24 24"
-                className="h-5 w-5 flex-shrink-0 text-brand-600 transition-transform group-open:rotate-45"
+                className="h-5 w-5 flex-shrink-0 text-brand-600 print:hidden transition-transform group-open:rotate-45"
                 fill="none"
                 stroke="currentColor"
                 strokeWidth="2"

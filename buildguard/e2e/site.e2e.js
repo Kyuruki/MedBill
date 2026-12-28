@@ -84,6 +84,20 @@ test("the privacy policy covers codes typed in by hand", async ({ page }) => {
   await expect(processors.getByRole("row", { name: /Neon/ })).toContainText("billing codes to look up");
 });
 
+test("printing the FAQ prints every answer, open or closed", async ({ page }) => {
+  await page.goto("/faq");
+  const answers = page.locator("details > p");
+  await page.locator("summary").first().click();
+  const total = await answers.count();
+  expect(total).toBeGreaterThan(1);
+  await expect(answers.filter({ visible: true })).toHaveCount(1);
+
+  await page.emulateMedia({ media: "print" });
+  await expect(answers.filter({ visible: true })).toHaveCount(total);
+  await page.emulateMedia({ media: "screen" });
+  await expect(answers.filter({ visible: true })).toHaveCount(1);
+});
+
 for (const path of ["/faq/", "/FAQ"]) {
   test(`${path} is the FAQ page, so it has the FAQ title and isn't marked as missing`, async ({ page }) => {
     await page.goto(path);

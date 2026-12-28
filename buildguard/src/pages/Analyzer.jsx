@@ -426,6 +426,8 @@ export default function Analyzer() {
 
   // With a letter on screen, printing the page prints just the letter.
   const hideOnPrint = letter && !working ? "print:hidden" : "";
+  // With only results, it leaves out the upload controls but keeps the status and error lines.
+  const hideControlsOnPrint = result && !working ? "print:[&>:not([aria-live])]:hidden" : "";
 
   let status = "";
   if (analyzing) {
@@ -465,7 +467,7 @@ export default function Analyzer() {
           {DISCLAIMER}
         </Callout>
 
-        <div className="mt-8 max-w-2xl">
+        <div className={`mt-8 max-w-2xl ${hideControlsOnPrint}`}>
           <UploadPanel
             ref={inputRef}
             analyzeRef={analyzeRef}
@@ -528,7 +530,7 @@ export default function Analyzer() {
       {result && (
         // Hidden while a repeat runs, since new results would replace anything changed meanwhile.
         // Still mounted, so if it fails everything comes back as it was.
-        <div hidden={working} className="mt-12 space-y-10 print:mt-0">
+        <div hidden={working} className={`mt-12 space-y-10 ${letter ? "print:mt-0" : ""}`}>
           <div className={hideOnPrint}>
             <h2
               ref={resultsRef}

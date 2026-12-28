@@ -232,6 +232,108 @@ test("printing with a letter on screen prints only the full letter", async ({ pa
   await expect(page.getByRole("button", { name: "Print" })).toBeHidden();
 });
 
+// Without a letter, the results print: everything they say, and none of the page's controls.
+async function expectNoControlsPrinted(page) {
+  await expect(page.getByText(/PNG, JPEG, or PDF/)).toBeHidden();
+  await expect(page.getByText("See a sample analysis")).toBeHidden();
+  await expect(page.getByText("Type the codes in yourself")).toBeHidden();
+  await expect(page.locator("#manual-entry")).toBeHidden();
+  await expect(page.locator("main button").filter({ visible: true })).toHaveCount(0);
+}
+
+for (const [label, viewport] of [["wide", { width: 1280, height: 800 }], ["narrow", { width: 390, height: 844 }]]) {
+  test(`printing results on ${label} paper leaves out the controls and keeps what they say`, async ({ page }) => {
+    await page.setViewportSize(viewport);
+    const [first, ...rest] = ANALYZE_OK.line_items;
+    mockApi(page, "analyze", { json: { ...ANALYZE_OK, line_items: [{ ...first, units_hint: 3 }, ...rest] } });
+    await upload(page);
+    await page.getByRole("button", { name: "Analyze bill" }).click();
+    const units = page.getByLabel("Units for 70450").filter({ visible: true });
+    await units.fill("2");
+    await page.getByText("What the labels mean").click(); // closed on screen, still needed on paper
+    const meaning = page.getByText("5× or more. An outlier worth questioning.");
+    await expect(meaning).toBeHidden();
+
+    await page.emulateMedia({ media: "print" });
+    await expectNoControlsPrinted(page);
+    await expect(page.getByText(/is an informational tool, not legal/).filter({ visible: true })).toHaveCount(1);
+    await expect(page.getByText("Analysis complete: 4 line items, 3 checked against CMS rates.")).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Your results" })).toBeVisible();
+    await expect(page.getByText("Check the units on each line")).toBeVisible();
+    await expect(meaning).toBeVisible();
+    await expect(units).toHaveValue("2");
+    await expect(units).toBeVisible();
+    await expect(page.getByText("2 × $106.55").filter({ visible: true })).toHaveCount(1);
+    await expect(page.getByText(/Your bill may show 3 units on this line/).filter({ visible: true })).toHaveCount(1);
+    await expect(page.getByText(/We don't have a Medicare rate we can fairly compare/).filter({ visible: true })).toHaveCount(1);
+
+    // On a long bill, a page break falls between lines and never through one.
+    const lines = page.getByLabel(/Line items compared/).filter({ visible: true }).locator("tbody tr, li");
+    await expect(lines).toHaveCount(4);
+    for (const line of await lines.all()) await expect(line).toHaveCSS("break-inside", "avoid");
+    // Nor between the table's heading and its first line.
+    await expect(page.locator("tbody")).toHaveCSS("break-before", "avoid");
+
+    // Back on screen, nothing has changed.
+    await page.emulateMedia({ media: "screen" });
+    await expect(page.getByText(/PNG, JPEG, or PDF/)).toBeVisible();
+    await expect(page.getByRole("button", { name: "Use 3 units" })).toBeVisible();
+    await expect(meaning).toBeHidden();
+  });
+}
+
+// Letter and A4 paper with ordinary margins is 640 to 720 pixels wide, just enough for the table layout.
+test("printed results fit the paper, with nothing cut off at the right", async ({ page }) => {
+  mockApi(page, "analyze", { json: ANALYZE_OK });
+  await upload(page);
+  await page.getByRole("button", { name: "Analyze bill" }).click();
+  await expect(page.getByRole("heading", { name: "Your results" })).toBeVisible();
+  await page.emulateMedia({ media: "print" });
+  for (const width of [640, 650, 672, 700, 740]) {
+    await page.setViewportSize({ width, height: 900 });
+    const spill = await page.locator("table").evaluate((t) => {
+      const paper = document.documentElement.clientWidth;
+      return Math.max(t.parentElement.scrollWidth - t.parentElement.clientWidth, t.getBoundingClientRect().right - paper);
+    });
+    expect(spill, `${width}px`).toBeLessThanOrEqual(1);
+  }
+  await expect(page.locator("details")).toHaveCSS("break-inside", "avoid");
+});
+
+test("printing a sample, typed codes or an empty result leaves out the controls", async ({ page }) => {
+  mockApi(page, "lookup", { json: { ...ANALYZE_OK, line_items: [ANALYZE_OK.line_items[0]], line_items_found: 1 } });
+  mockApi(page, "analyze", { json: { status: "ok", line_items: [], line_items_found: 0 } });
+  await page.goto("/analyze");
+  await page.emulateMedia({ media: "print" });
+  await expect(page.getByText(/PNG, JPEG, or PDF/)).toBeVisible(); // nothing to print instead yet
+  await page.emulateMedia({ media: "screen" });
+
+  await page.getByRole("button", { name: "See a sample analysis" }).click();
+  await page.emulateMedia({ media: "print" });
+  await expect(page.getByText(/Illustrative charges, not a real bill/)).toBeVisible();
+  await expectNoControlsPrinted(page);
+
+  await page.emulateMedia({ media: "screen" });
+  await page.getByRole("button", { name: "Type the codes in yourself" }).click();
+  await page.getByLabel("Code", { exact: true }).fill("99213");
+  await page.getByLabel("Amount charged").fill("250");
+  await page.getByRole("button", { name: "Check these codes" }).click();
+  await expect(page.getByRole("heading", { name: "Your results" })).toBeVisible();
+  await page.getByLabel("Amount charged").fill("300");
+  await page.emulateMedia({ media: "print" });
+  await expectNoControlsPrinted(page);
+  await expect(page.getByRole("cell", { name: "$250.00" })).toBeVisible();
+  await expect(page.getByText(/You changed the codes, so the results below/)).toBeVisible();
+
+  await page.emulateMedia({ media: "screen" });
+  await upload(page);
+  await page.getByRole("button", { name: "Analyze bill" }).click();
+  await expect(page.getByRole("heading", { name: "No billing lines found" })).toBeVisible();
+  await page.emulateMedia({ media: "print" });
+  await expectNoControlsPrinted(page);
+  await expect(page.getByText(/patient portal/)).toBeVisible();
+});
+
 for (const [label, viewport] of [["desktop", { width: 1280, height: 800 }], ["phone", { width: 390, height: 844 }]]) {
   test(`results and letter on ${label} have no WCAG 2.1 AA violations`, async ({ page }) => {
     await page.setViewportSize(viewport);
