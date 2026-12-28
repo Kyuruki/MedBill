@@ -233,13 +233,10 @@ export default function Analyzer() {
     setAnalyzeError((last) => ({ text, failed, id: (last?.id ?? 0) + 1 }));
   }
 
-  function handleManyFiles() {
-    // Keep a failed request's error and its earlier-results status when refusing multiple files.
+  function refuseFile(text) {
+    // Keep a failed request's error and its earlier-results status when refusing a file.
     setAnalyzeError((last) => (last?.failed ? last : null));
-    setDropError((last) => ({
-      text: "Only one file can be checked at a time. Drop a single file.",
-      id: (last?.id ?? 0) + 1,
-    }));
+    setDropError((last) => ({ text, id: (last?.id ?? 0) + 1 }));
   }
 
   function handleFile(next) {
@@ -249,22 +246,21 @@ export default function Analyzer() {
       if (analyzing) stopWaiting();
       return;
     }
-    setDropError(null);
     let problem = null;
     if (next && !ACCEPTED_TYPES.includes(next.type)) problem = WRONG_TYPE_MESSAGE;
     else if (next && next.size > MAX_UPLOAD_BYTES) problem = TOO_LARGE_MESSAGE;
-    // A refused file changes nothing already here, so name it: the error isn't about the file on screen.
-    if (problem && (working || result)) {
+    // A refused file is never selected and changes nothing already here, so the error names it.
+    if (problem) {
       retryRef.current = false;
-      showError(`${shortName(next.name)}: ${problem}`);
+      refuseFile(`${shortName(next.name)}: ${problem}`);
       return;
     }
-    if (problem) showError(problem);
-    else setAnalyzeError(null);
+    setAnalyzeError(null);
+    setDropError(null);
     // "Try another file" means analyze it: don't make them find the button again.
     const retrying = retryRef.current;
     retryRef.current = false;
-    if (retrying && next && !problem) {
+    if (retrying && next) {
       if (!sameFile(next, file)) clearResults();
       setFile(next);
       analyzeFile(next);
@@ -439,9 +435,9 @@ export default function Analyzer() {
       ? "Still working. The server was idle and is starting up, which can take up to 2 minutes. Keep this page open."
       : "Checking your codes…";
   } else if (result && analyzeError?.failed) {
-    status = `Your earlier results${file ? ` for ${file.name}` : ""} are still below.`;
+    status = `Your earlier results${file ? ` for ${shortName(file.name)}` : ""} are still below.`;
   } else if (lookupStopped && file) {
-    status = `Stopped checking your codes because you chose ${file.name}.`;
+    status = `Stopped checking your codes because you chose ${shortName(file.name)}.`;
   } else if (codesEdited) {
     status = "You changed the codes, so the results below are for the codes you checked before.";
   } else if (result && !sample && summary.total === 0) {
@@ -449,7 +445,7 @@ export default function Analyzer() {
   } else if (result && !sample) {
     status = `Analysis complete: ${summary.total} line item${summary.total === 1 ? "" : "s"}, ${summary.verifiedCount} checked against CMS rates.`;
   }
-  if (sameAgain && file) status = `${file.name} is already open, so nothing was cleared. ${status}`;
+  if (sameAgain && file) status = `${shortName(file.name)} is already open, so nothing was cleared. ${status}`;
 
   return (
     <Container as="section" className="py-12 sm:py-16 print:py-0">
@@ -474,7 +470,7 @@ export default function Analyzer() {
             file={file}
             onChoose={() => (retryRef.current = false)}
             onFile={handleFile}
-            onManyFiles={handleManyFiles}
+            onManyFiles={() => refuseFile("Only one file can be checked at a time. Drop a single file.")}
             onAnalyze={handleAnalyze}
             analyzing={analyzing}
           />
