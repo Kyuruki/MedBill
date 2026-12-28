@@ -136,6 +136,7 @@ export default function Analyzer() {
   const [details, setDetails] = useState(EMPTY_DETAILS);
   const [letterLoading, setLetterLoading] = useState(false);
   const [letterError, setLetterError] = useState(null);
+  const [letterErrorHidden, setLetterErrorHidden] = useState(false); // it came while the results were hidden
   const [letter, setLetter] = useState(null);
   const [letterBasis, setLetterBasis] = useState(null); // the latest draft: its text, and the lines and details it came from
   // Goes up whenever the results are cleared, so a late reply never shows under another file or sample.
@@ -329,6 +330,7 @@ export default function Analyzer() {
     setAnalyzeError(null);
     setDropError(null);
     stopWaiting();
+    setLetterErrorHidden(false); // already told, or about to be cleared
     setAnalyzing(true);
     const request = resultRequest.current;
     try {
@@ -388,6 +390,7 @@ export default function Analyzer() {
       setFile(null);
       clearResults();
     }
+    setLetterErrorHidden(false); // already told, or about to be cleared
     setLookingUp(true);
     const request = resultRequest.current;
     try {
@@ -408,6 +411,11 @@ export default function Analyzer() {
       showError(errorText(err, "We couldn't check those codes. Please try again."), "lookup");
       setLookingUp(false);
     }
+  }
+
+  function failLetter(text) {
+    setLetterError(text);
+    setLetterErrorHidden(Boolean(resultsRef.current?.closest("[hidden]")));
   }
 
   async function handleGenerateLetter() {
@@ -432,9 +440,9 @@ export default function Analyzer() {
       if (data.letter) {
         setLetter(data.letter);
         setLetterBasis({ ...basis, letter: data.letter });
-      } else setLetterError(data.message || "No letter was generated.");
+      } else failLetter(data.message || "No letter was generated.");
     } catch (err) {
-      if (request === letterRequest.current) setLetterError(errorText(err, "We couldn't generate the letter. Please try again."));
+      if (request === letterRequest.current) failLetter(errorText(err, "We couldn't generate the letter. Please try again."));
     } finally {
       if (request === letterRequest.current) setLetterLoading(false);
     }
@@ -466,6 +474,15 @@ export default function Analyzer() {
     status = `Analysis complete: ${summary.total} line item${summary.total === 1 ? "" : "s"}, ${summary.verifiedCount} checked against CMS rates.`;
   }
   if (sameAgain && file) status = `${shortName(file.name)} is already open, so nothing was cleared. ${status}`;
+
+  // For screen readers: the letter's wait and arrival. Held back while the results are hidden, since
+  // new ones would replace the letter. An error is told where it shows, unless it came while hidden.
+  let letterStatus = "";
+  if (!working) {
+    if (letterLoading) letterStatus = "Drafting your letter. This usually takes 5 to 15 seconds, longer if the server has been idle.";
+    else if (letterError) letterStatus = letterErrorHidden ? `Your letter wasn't drafted. ${letterError}` : "";
+    else if (letterBasis) letterStatus = "Your letter is ready.";
+  }
 
   return (
     <Container as="section" className="py-12 sm:py-16 print:py-0">
@@ -632,6 +649,11 @@ export default function Analyzer() {
           )}
         </div>
       )}
+
+      {/* Outside the results, which are hidden while a repeat runs: a hidden region isn't announced. */}
+      <p aria-live="polite" className="sr-only print:hidden">
+        {letterStatus}
+      </p>
     </Container>
   );
 }
