@@ -1552,3 +1552,84 @@ test("a failed check of typed-in codes keeps an uploaded bill's work with its fi
   await expect(page.getByLabel("Generated dispute letter")).toHaveCount(0);
   await expect(page.getByLabel("Your name")).toHaveValue("");
 });
+
+test("closing the typed-in codes form and opening it again keeps what was typed", async ({ page }) => {
+  await page.goto("/analyze");
+  const toggle = page.getByRole("button", { name: "Type the codes in yourself" });
+  const inputs = page.locator("#manual-entry input");
+  const typed = ["99213", "250", "2", "85025", "9o", "1"];
+  await toggle.click();
+  await inputs.nth(0).fill(typed[0]);
+  await inputs.nth(1).fill(typed[1]);
+  await inputs.nth(2).fill(typed[2]);
+  await page.getByRole("button", { name: "Add another line" }).click();
+  await inputs.nth(3).fill(typed[3]);
+  await inputs.nth(4).fill(typed[4]);
+
+  await toggle.press("Enter");
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await expect(toggle).toBeFocused();
+  await expect(inputs.filter({ visible: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Check these codes" })).toHaveCount(0);
+
+  await toggle.press("Enter");
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  await expect(inputs.filter({ visible: true })).toHaveCount(6);
+  await expect(inputs.first()).toBeFocused();
+  expect(await inputs.evaluateAll((els) => els.map((el) => el.value))).toEqual(typed);
+  // Health and money data: kept by the open page only, never in the browser's storage.
+  expect(await page.evaluate(() => localStorage.length + sessionStorage.length)).toBe(0);
+});
+
+test("a reply that arrives after the form was closed and opened again is under the codes it's for", async ({ page }) => {
+  const held = await heldLookup(page);
+  const toggle = page.getByRole("button", { name: "Type the codes in yourself" });
+  await toggle.click();
+  await toggle.click();
+  await expect(page.getByText("Checking your codes…")).toBeVisible();
+  await held[0].fulfill({ json: result([line("99213", 250, 91)]) });
+  await expect(page.getByRole("heading", { name: "Your results" })).toBeFocused();
+  await expect(page.getByLabel("Code")).toHaveValue("99213");
+  const amount = page.getByLabel("Amount charged");
+  await expect(amount).toHaveValue("250");
+  // Still tied to those results: changing the codes says so.
+  await amount.fill("300");
+  await expect(page.getByText(EDITED)).toBeVisible();
+  expect(held).toHaveLength(1);
+});
+
+test("a failed check still says why when the form is closed and opened again", async ({ page }) => {
+  const held = await heldLookup(page);
+  const toggle = page.getByRole("button", { name: "Type the codes in yourself" });
+  await toggle.click();
+  await held[0].fulfill({ status: 500, json: { detail: "The check failed." } });
+  await expect(page.getByRole("alert")).toContainText("The check failed.");
+  await toggle.click();
+  await expect(page.getByLabel("Code")).toBeFocused();
+  await expect(page.getByLabel("Code")).toHaveValue("99213");
+  await expect(page.getByRole("alert")).toContainText("The check failed.");
+  // It was about these codes, so changing them clears it.
+  await page.getByLabel("Amount charged").fill("300");
+  await expect(page.getByText("The check failed.")).toHaveCount(0);
+});
+
+test("on a phone, a refused file with a very long name still shows the reason at once", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  mockApi(page, "analyze", { json: ANALYZE_OK });
+  await upload(page);
+  await page.getByRole("button", { name: "Analyze bill" }).click();
+  await expect(page.getByRole("heading", { name: "Your results" })).toBeVisible();
+  await page.locator('input[type="file"]').setInputFiles({ ...NOTES, name: `March ${"scan ".repeat(45)}page 2.txt` });
+  const message = page.getByRole("alert").locator("p");
+  await expect(message).toContainText("That file type isn't supported");
+  await expect(message).toContainText(/^March scan .*page 2\.txt: That/); // still says which file
+  const linesAbove = await message.evaluate((p) => {
+    const text = p.firstChild;
+    const reason = document.createRange();
+    reason.setStart(text, text.data.indexOf("That file type"));
+    reason.setEnd(text, text.data.indexOf("That file type") + 4);
+    const lineHeight = parseFloat(getComputedStyle(p).lineHeight);
+    return Math.round((reason.getBoundingClientRect().top - p.getBoundingClientRect().top) / lineHeight);
+  });
+  expect(linesAbove).toBeLessThanOrEqual(1);
+});
