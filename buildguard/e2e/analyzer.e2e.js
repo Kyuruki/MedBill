@@ -1848,3 +1848,73 @@ test("a refused file and a failed request each keep their own message, whichever
     await expect(page.getByText("Selected: bill.png")).toBeVisible();
   }
 });
+
+for (const how of ["not analyzed yet", "whose analysis failed"]) {
+  test(`cancelling the file picker keeps a chosen bill ${how}`, async ({ page }) => {
+    const calls = mockApi(page, "analyze", { status: 500, json: { detail: "The scan failed." } });
+    await upload(page);
+    const analyze = page.getByRole("button", { name: "Analyze bill" });
+    if (how === "whose analysis failed") {
+      await analyze.click();
+      await expect(page.getByRole("alert")).toContainText("The scan failed.");
+    }
+    const before = calls.length;
+    await page.locator('input[type="file"]').setInputFiles([]); // what some browsers do when the picker is cancelled
+    await page.waitForTimeout(200);
+    await expect(page.getByText("Selected: bill.png")).toBeVisible();
+    if (before) await expect(page.getByRole("alert")).toContainText("The scan failed.");
+    await analyze.click();
+    await expect.poll(() => calls.length).toBe(before + 1);
+  });
+}
+
+// The form goes first: opening it later would drop a bill that isn't analyzed yet.
+async function analyzeWithFormOpen(page, held) {
+  await page.goto("/analyze");
+  await page.getByRole("button", { name: "Type the codes in yourself" }).click();
+  await page.locator('input[type="file"]').setInputFiles(BILL);
+  await page.getByRole("button", { name: "Analyze bill" }).click();
+  await expect.poll(() => held.length).toBe(1);
+}
+
+test("a bill's results don't pull focus from someone typing codes, and are still announced", async ({ page }) => {
+  const held = await heldAnalyses(page);
+  await analyzeWithFormOpen(page, held);
+  const amount = page.getByLabel("Amount charged");
+  await amount.click();
+  await page.keyboard.type("12");
+  await held[0].fulfill({ json: ANALYZE_OK });
+  await expect(page.getByRole("heading", { name: "Your results" })).toBeVisible();
+  await page.keyboard.type("50");
+  await expect(amount).toHaveValue("1250");
+  await expect(amount).toBeFocused();
+  await expect(amount).toBeInViewport();
+  await expect(page.locator('[aria-live="polite"]', { hasText: "Analysis complete: 4 line items" })).toBeVisible();
+});
+
+for (const size of [{ width: 390, height: 844 }, { width: 1280, height: 720 }]) {
+  test(`the field being typed in doesn't move when a bill's results arrive at ${size.width}px`, async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" }); // a smooth scroll still running would look like a jump
+    await page.setViewportSize(size);
+    const held = await heldAnalyses(page);
+    await analyzeWithFormOpen(page, held);
+    const amount = page.getByLabel("Amount charged");
+    await amount.click();
+    const before = (await amount.boundingBox()).y;
+    await held[0].fulfill({ json: ANALYZE_OK });
+    await expect(page.getByRole("heading", { name: "Your results" })).toBeVisible();
+    expect(Math.abs((await amount.boundingBox()).y - before)).toBeLessThan(2);
+  });
+}
+
+for (const where of ["on the Analyze button", "nowhere"]) {
+  test(`with the codes form open and focus ${where}, a bill's results still take focus`, async ({ page }) => {
+    const held = await heldAnalyses(page);
+    await analyzeWithFormOpen(page, held);
+    if (where === "nowhere") await page.evaluate(() => document.activeElement.blur());
+    await held[0].fulfill({ json: ANALYZE_OK });
+    const heading = page.getByRole("heading", { name: "Your results" });
+    await expect(heading).toBeFocused();
+    await expect(heading).toBeInViewport();
+  });
+}

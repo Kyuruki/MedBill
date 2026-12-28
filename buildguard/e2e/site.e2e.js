@@ -83,3 +83,13 @@ test("the privacy policy covers codes typed in by hand", async ({ page }) => {
   await expect(processors.getByRole("row", { name: /Modal/ })).toContainText("codes and amounts you type in");
   await expect(processors.getByRole("row", { name: /Neon/ })).toContainText("billing codes to look up");
 });
+
+for (const path of ["/faq/", "/FAQ"]) {
+  test(`${path} is the FAQ page, so it has the FAQ title and isn't marked as missing`, async ({ page }) => {
+    await page.goto(path);
+    await expect(page.getByRole("heading", { name: "Questions, answered plainly" })).toBeVisible();
+    await expect(page).toHaveTitle("FAQ | MedBill Analyzer");
+    await expect(page.locator('link[rel="canonical"]')).toHaveAttribute("href", "https://medbill.kyuruki.cc/faq");
+    await expect(page.locator('meta[name="robots"]')).toHaveCount(0);
+  });
+}

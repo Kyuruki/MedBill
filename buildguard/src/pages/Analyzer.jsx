@@ -174,9 +174,11 @@ export default function Analyzer() {
   else if (letterBasis && letterBasis.details !== basis.details) outdated = "details";
 
   // On a phone the results render a full screen below the button: bring them into
-  // view and put focus on their heading so keyboard/AT users land there too.
+  // view and put focus on their heading so keyboard/AT users land there too. Someone typing
+  // codes when a bill finishes stays where they are: the status line announces the results.
   useEffect(() => {
     if (!result || !resultsRef.current) return;
+    if (!result.typed && document.activeElement?.closest("#manual-entry")) return;
     resultsRef.current.focus({ preventScroll: true });
     resultsRef.current.scrollIntoView({ block: "start" });
   }, [result]);
@@ -240,8 +242,8 @@ export default function Analyzer() {
   }
 
   function handleFile(next) {
-    // Cancelling the picker after a finished scan (or during a repeat) shouldn't drop the open file or its error.
-    if (!next && result) {
+    // Cancelling the picker shouldn't drop the open file or its error, except while a first scan runs.
+    if (!next && (result || !analyzing)) {
       retryRef.current = false;
       if (analyzing) stopWaiting();
       return;
@@ -475,8 +477,9 @@ export default function Analyzer() {
             analyzing={analyzing}
           />
 
-          {!analyzing && (
-            <ul className="mt-3 space-y-1 text-sm text-ink-soft">
+          {/* With the codes form open these keep their space, so the field being typed in doesn't jump. */}
+          {(!analyzing || manualOpen) && (
+            <ul className={`mt-3 space-y-1 text-sm text-ink-soft ${analyzing ? "invisible" : ""}`}>
               <li>
                 No bill handy?{" "}
                 <button type="button" onClick={showSample} className={LINK}>
