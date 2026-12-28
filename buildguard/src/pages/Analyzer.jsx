@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { Container, Eyebrow, Callout } from "../components/ui.jsx";
 import UploadPanel from "../components/analyzer/UploadPanel.jsx";
@@ -15,6 +15,7 @@ const TOO_LARGE_MESSAGE =
   "That file is too large to upload (the limit is 4 MB). Phone photos are often bigger than this: try screenshotting the bill, or scanning it to PDF.";
 const ACCEPTED_TYPES = ["image/png", "image/jpeg", "application/pdf"];
 const WRONG_TYPE_MESSAGE = "That file type isn't supported. Upload a PNG or JPEG photo, or a PDF, of your itemized bill.";
+const EMPTY_MESSAGE = "That file is empty (0 bytes), so there is nothing to read. Save or download the bill again, then choose it.";
 const NETWORK_MESSAGE = "We couldn't reach the server. Check your connection and try again.";
 // Modal scales to zero, so the first request after a quiet spell waits for a container.
 const SLOW_AFTER_MS = 8000;
@@ -151,6 +152,8 @@ export default function Analyzer() {
   const analyzeRef = useRef(null);
   const retryRef = useRef(false);
   const resultsRef = useRef(null);
+  const dropErrorRef = useRef(null);
+  const dropErrorId = useId();
 
   const lineItems = useMemo(
     () => (result?.line_items ?? []).map((li, i) => (unitEdits[i] ? withUnits(li, unitEdits[i]) : li)),
@@ -205,6 +208,11 @@ export default function Analyzer() {
     };
   }, [working]);
 
+  // A refusal is often below the fold too. Nothing else changes, so show it at once, not smoothly.
+  useEffect(() => {
+    if (dropError) dropErrorRef.current?.scrollIntoView({ block: "nearest", behavior: "instant" });
+  }, [dropError]);
+
   // "Try another file" goes from the page once a file is chosen, taking focus with it. If that
   // analysis fails, put focus by the error, unless the person moved on to something else.
   useEffect(() => {
@@ -258,11 +266,12 @@ export default function Analyzer() {
     let problem = null;
     if (next && !ACCEPTED_TYPES.includes(next.type)) problem = WRONG_TYPE_MESSAGE;
     else if (next && next.size > MAX_UPLOAD_BYTES) problem = TOO_LARGE_MESSAGE;
+    else if (next && next.size === 0) problem = EMPTY_MESSAGE;
     // A refused file is never selected and changes nothing already here, so the error names it.
     if (problem) {
       retryRef.current = false;
       refuseFile(`${shortName(next.name)}: ${problem}`);
-      return;
+      return false;
     }
     setAnalyzeError(null);
     setDropError(null);
@@ -479,6 +488,7 @@ export default function Analyzer() {
             ref={inputRef}
             analyzeRef={analyzeRef}
             file={file}
+            errorId={dropError ? dropErrorId : undefined}
             onChoose={() => (retryRef.current = false)}
             onFile={handleFile}
             onManyFiles={() => refuseFile("Only one file can be checked at a time. Drop a single file.")}
@@ -529,7 +539,18 @@ export default function Analyzer() {
           </div>
           <div aria-live="assertive" role="alert" className="mt-3 space-y-1 empty:mt-0">
             {analyzeError && <p key={analyzeError.id} className="text-sm font-medium break-words text-flag">{analyzeError.text}</p>}
-            {dropError && <p key={`drop-${dropError.id}`} className="text-sm font-medium break-words text-flag">{dropError.text}</p>}
+            {/* The scroll margin is just the sticky header (4rem + border): more would move the page when
+                the message is already in view. */}
+            {dropError && (
+              <p
+                key={`drop-${dropError.id}`}
+                ref={dropErrorRef}
+                id={dropErrorId}
+                className="scroll-mt-[calc(4rem+1px)] text-sm font-medium break-words text-flag"
+              >
+                {dropError.text}
+              </p>
+            )}
           </div>
         </div>
       </div>
