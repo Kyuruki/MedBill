@@ -117,7 +117,7 @@ const WHY_LINK = (
   </Link>
 );
 
-// True once `waiting` has lasted `ms`.
+// True once `waiting` has lasted `ms`. A change from one truthy value to another starts the wait again.
 function useSlow(waiting, ms) {
   const [slow, setSlow] = useState(false);
   useEffect(() => {
@@ -210,13 +210,15 @@ export default function Analyzer() {
   }, [result]);
 
   const working = analyzing || lookingUp;
-  const slow = useSlow(working, SLOW_AFTER_MS);
+  // Which request it is, since one can take over from the other: each has its own wait.
+  const workingOn = analyzing ? "analyze" : lookingUp && "lookup";
+  const slow = useSlow(workingOn, SLOW_AFTER_MS);
   const letterSlow = useSlow(letterLoading, LETTER_SLOW_AFTER_MS);
   const statusRef = useRef(null);
   // On a phone the status sits under the button, often below the fold: bring it up.
   useEffect(() => {
-    if (working) statusRef.current?.scrollIntoView({ block: "nearest" });
-  }, [working]);
+    if (workingOn) statusRef.current?.scrollIntoView({ block: "nearest" });
+  }, [workingOn]);
 
   // A refusal is often below the fold too. Nothing else changes, so show it at once, not smoothly.
   useEffect(() => {
@@ -362,9 +364,10 @@ export default function Analyzer() {
   function openManual() {
     // An empty result has nothing to keep; leaving it would show under the form.
     if (result && !lineItems.length && !working) clearResults();
-    // Switching to typing: drop the file that didn't work, so its controls don't linger.
+    // Switching to typing: drop the file that didn't work, so its controls don't linger. One not
+    // analyzed yet stays chosen, and so does any file during a check, which may still fail.
     if (!lineItems.length) {
-      setFile(null);
+      if (!working && (result || analyzeError?.failed === "analyze")) setFile(null);
       setDropError(null);
       // The form still holds the codes that failed, so keep saying why.
       if (analyzeError?.failed !== "lookup") setAnalyzeError(null);
@@ -391,14 +394,12 @@ export default function Analyzer() {
     setAnalyzeError(null);
     setDropError(null);
     // Keep results that came from these same codes, or from the file still named above, until new
-    // ones arrive. Results for other codes would look like the answer to these.
+    // ones arrive. Results for other codes would look like the answer to these. A chosen file goes
+    // only once this check works.
     if (source === "scan" || (result && result.typed === typed)) {
       stopWaiting();
       setCodesEdited(false);
-    } else {
-      setFile(null);
-      clearResults();
-    }
+    } else clearResults();
     setLetterErrorHidden(false); // already told, or about to be cleared
     setLookingUp(true);
     const request = resultRequest.current;
@@ -471,7 +472,7 @@ export default function Analyzer() {
     status = slow
       ? "Still working. The server was idle and is starting up, which can take up to 2 minutes. Keep this page open."
       : "Checking your codes…";
-  } else if (result && analyzeError?.failed) {
+  } else if (summary.total > 0 && analyzeError?.failed) {
     status = `Your earlier results${file ? ` for ${shortName(file.name)}` : ""} are still below.`;
   } else if (lookupStopped && file) {
     status = `Stopped checking your codes because you chose ${shortName(file.name)}.`;
