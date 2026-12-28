@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, NavLink, useLocation } from "react-router-dom";
 import { NAV } from "../content.js";
+import { goToTop, staysHere } from "../currentPage.js";
 import { Button, Container } from "./ui.jsx";
 import BrandMark from "./BrandMark.jsx";
 
@@ -28,13 +29,14 @@ export default function Header() {
     setOpen(false);
   }
 
-  // Choosing the page you're already on doesn't change the route, so close here.
-  // Modified clicks open a new tab or window and leave this page alone. Closing hides
-  // the menu's own links, so those hand focus to the button; the brand link keeps it.
-  const closeIfCurrent = (e, to) => {
-    if (to !== location.pathname || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+  // With the menu open this also closes it, and focus stays in the header. Closing hides the
+  // menu's own links, so those hand focus to the button; the brand link keeps it.
+  const topIfCurrent = (e, to) => {
+    if (!staysHere(e, to, location.pathname)) return;
+    goToTop({ focusMain: !open });
+    if (!open) return;
     setOpen(false);
-    if (menuRef.current?.contains(e.currentTarget)) toggleRef.current?.focus();
+    (menuRef.current?.contains(e.currentTarget) ? toggleRef : brandRef).current?.focus();
   };
 
   // Close on Escape while the menu is open. Hiding a focused link would drop
@@ -89,18 +91,18 @@ export default function Header() {
   return (
     <header ref={headerRef} className="print:hidden sticky top-0 z-40 border-b border-line bg-paper/90 backdrop-blur">
       <Container className="flex h-16 items-center justify-between gap-4">
-        <Link ref={brandRef} to="/" onClick={(e) => closeIfCurrent(e, "/")} className="flex items-center gap-2 rounded-md text-ink" aria-label="MedBill Analyzer home">
+        <Link ref={brandRef} to="/" onClick={(e) => topIfCurrent(e, "/")} className="flex items-center gap-2 rounded-md text-ink" aria-label="MedBill Analyzer home">
           <BrandMark className="h-7 w-7 text-brand-600" />
           <span className="font-display text-lg font-extrabold tracking-tight">MedBill Analyzer</span>
         </Link>
 
         <nav aria-label="Primary" className="hidden items-center gap-7 md:flex">
           {NAV.map((item) => (
-            <NavLink key={item.to} to={item.to} className={navLinkClass}>
+            <NavLink key={item.to} to={item.to} onClick={(e) => topIfCurrent(e, item.to)} className={navLinkClass}>
               {item.label}
             </NavLink>
           ))}
-          <Button to="/analyze" size="md">Analyze a bill</Button>
+          <Button to="/analyze" size="md" onClick={(e) => topIfCurrent(e, "/analyze")}>Analyze a bill</Button>
         </nav>
 
         <button
@@ -132,7 +134,7 @@ export default function Header() {
             <NavLink
               key={item.to}
               to={item.to}
-              onClick={(e) => closeIfCurrent(e, item.to)}
+              onClick={(e) => topIfCurrent(e, item.to)}
               className={({ isActive }) =>
                 `rounded-md px-3 py-2.5 text-base font-medium ${isActive ? "bg-brand-50 text-brand-700" : "text-ink hover:bg-paper-2"}`
               }
@@ -140,7 +142,7 @@ export default function Header() {
               {item.label}
             </NavLink>
           ))}
-          <Button to="/analyze" size="lg" className="mt-2" onClick={(e) => closeIfCurrent(e, "/analyze")}>Analyze a bill</Button>
+          <Button to="/analyze" size="lg" className="mt-2" onClick={(e) => topIfCurrent(e, "/analyze")}>Analyze a bill</Button>
         </Container>
       </nav>
     </header>

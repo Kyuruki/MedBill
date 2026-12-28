@@ -39,6 +39,7 @@ export default function LetterPanel({
   onDetail,
   onGenerate,
   loading,
+  wait, // how long drafting takes, shown while loading
   letter,
   drafted, // the latest draft, a new object each time; drafted.letter is its unedited text
   onLetterChange,
@@ -202,7 +203,7 @@ export default function LetterPanel({
                 <Button ref={draftRef} type="button" size="lg" onClick={draft} disabled={needsUnitsCheck} aria-disabled={loading} aria-busy={loading}>
                   {loading ? "Drafting…" : "Generate dispute letter"}
                 </Button>
-                {loading && <p className="mt-2 text-sm text-muted">This usually takes 5 to 15 seconds, longer if the server has been idle.</p>}
+                {loading && <p className="mt-2 text-sm text-muted">{wait}</p>}
               </div>
             )}
           </>
@@ -231,14 +232,16 @@ export default function LetterPanel({
             Check every code and amount against your bill.
           </p>
           <div className="mb-3 flex flex-wrap items-center gap-3 print:hidden">
-            <Button type="button" variant="secondary" onClick={copy}>
+            {/* Wide enough for "Copied ✓", so the buttons after it stay put. */}
+            <Button type="button" variant="secondary" onClick={copy} className="min-w-27">
               {copyMsg.startsWith("Copied") ? "Copied ✓" : "Copy"}
             </Button>
             <Button type="button" variant="secondary" onClick={download}>Download .txt</Button>
             <Button type="button" variant="secondary" onClick={() => window.print()}>Print</Button>
+            {/* Its space is always kept, two lines of it on a phone, so the letter doesn't move. */}
             <span
               aria-live="polite"
-              className={`text-sm empty:sr-only ${copyMsg.startsWith("Copied") ? "text-ok" : "text-warn"}`}
+              className={`text-sm max-sm:min-h-10 max-sm:basis-full sm:flex-1 ${copyMsg.startsWith("Copied") ? "text-ok" : "text-warn"}`}
             >
               {copyMsg}
             </span>
@@ -263,7 +266,7 @@ export default function LetterPanel({
               </Button>
               <p className="mt-2 text-xs text-muted">
                 {loading
-                  ? "This usually takes 5 to 15 seconds, longer if the server has been idle."
+                  ? wait
                   : "Starts over with a new letter. Each new draft counts toward your 5 letters an hour."}
               </p>
             </div>
