@@ -445,6 +445,168 @@ test("Draft again is secondary and asks before replacing an edited letter", asyn
   expect(letterCalls).toHaveLength(3);
 });
 
+test("a failed redraft keeps the edited letter and shows why by the button", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 664 });
+  mockApi(page, "analyze", { json: ANALYZE_OK });
+  const drafted = Array.from({ length: 30 }, (_, i) => `Made-up line ${i + 1}`).join("\n");
+  let answer = (r) => r.fulfill({ json: { status: "ok", letter: drafted } });
+  await page.route("**/api/generate-letter", (r) => answer(r));
+  await upload(page);
+  await page.getByRole("button", { name: "Analyze bill" }).click();
+  await draftLetter(page);
+  const letter = page.getByLabel("Generated dispute letter");
+  const edited = `${drafted}\nMy own edit`;
+  await letter.fill(edited);
+
+  let fail;
+  answer = (r) => void (fail = () => r.fulfill({ status: 429, json: { detail: "You've reached the dispute-letter limit for now." } }));
+  let asked = 0;
+  page.on("dialog", (d) => {
+    asked += 1;
+    d.accept();
+  });
+  const again = page.getByRole("button", { name: "Draft again" });
+  await again.focus();
+  await page.keyboard.press("Enter");
+  await expect.poll(() => Boolean(fail)).toBe(true);
+  await expect(letter).toHaveValue(edited);
+  await expect(letter).not.toBeEditable(); // the new draft would overwrite anything typed now
+  await fail();
+
+  await expect(page.getByRole("alert").getByText(/dispute-letter limit/)).toBeInViewport();
+  await expect(letter).toHaveValue(edited);
+  await expect(letter).toBeEditable();
+
+  // Still counts as edited, so the next try asks again; when it works, focus lands on the new letter.
+  answer = (r) => r.fulfill({ json: { status: "ok", letter: "A new draft." } });
+  await again.click();
+  await expect(letter).toHaveValue("A new draft.");
+  await expect(letter).toBeFocused();
+  expect(asked).toBe(2);
+});
+
+// Holds each letter request until the test answers it, so it can act while one is running.
+async function heldLetters(page) {
+  const held = [];
+  await page.route("**/api/generate-letter", (r) => void held.push(r));
+  return {
+    count: () => held.length,
+    fail: () => held.at(-1).fulfill({ status: 500, json: { detail: "The letter service is busy." } }),
+    succeed: (letter) => held.at(-1).fulfill({ json: { status: "ok", letter } }),
+  };
+}
+
+test("a failed draft leaves keyboard focus on its button, and Enter retries", async ({ page }) => {
+  mockApi(page, "analyze", { json: ANALYZE_OK });
+  const letters = await heldLetters(page);
+  await upload(page);
+  await page.getByRole("button", { name: "Analyze bill" }).click();
+  await page.getByLabel(/I checked each line's Units/).check();
+  const error = page.getByText("The letter service is busy.");
+  const letter = page.getByLabel("Generated dispute letter");
+
+  let sent = 0;
+  for (const name of ["Generate dispute letter", "Draft again"]) {
+    const button = page.getByRole("button", { name });
+    await button.focus();
+    await page.keyboard.press("Enter");
+    await expect.poll(letters.count).toBe(++sent);
+    await expect(page.getByRole("button", { name: "Drafting…" })).toBeDisabled();
+    await page.keyboard.press("Enter"); // already drafting: must not send another
+    await letters.fail();
+    await expect(error).toBeVisible();
+    await expect(button).toBeFocused();
+    expect(letters.count()).toBe(sent);
+
+    await page.keyboard.press("Enter");
+    await expect.poll(letters.count).toBe(++sent);
+    await letters.succeed(`Letter ${sent}`);
+    await expect(letter).toHaveValue(`Letter ${sent}`);
+    await expect(letter).toBeFocused();
+    await expect(error).toHaveCount(0);
+  }
+});
+
+test("a draft that finishes doesn't pull focus from where the person moved to", async ({ page }) => {
+  mockApi(page, "analyze", { json: ANALYZE_OK });
+  const letters = await heldLetters(page);
+  await upload(page);
+  await page.getByRole("button", { name: "Analyze bill" }).click();
+  await draftLetter(page);
+  await expect.poll(letters.count).toBe(1);
+  const field = page.getByLabel("Provider name");
+  const letter = page.getByLabel("Generated dispute letter");
+  await field.focus();
+  await letters.succeed("First letter");
+  await expect(letter).toHaveValue("First letter");
+  await expect(field).toBeFocused();
+
+  const again = page.getByRole("button", { name: "Draft again" });
+  await again.click();
+  await expect.poll(letters.count).toBe(2);
+  await field.focus();
+  await letters.fail();
+  await expect(page.getByText("The letter service is busy.")).toBeVisible();
+  await expect(field).toBeFocused();
+
+  await again.click();
+  await expect.poll(letters.count).toBe(3);
+  await field.focus();
+  await letters.succeed("Third letter");
+  await expect(letter).toHaveValue("Third letter");
+  await expect(field).toBeFocused();
+});
+
+test("on a phone, a redraft error below the fold scrolls into view, unless the person scrolled away", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 664 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  mockApi(page, "analyze", { json: ANALYZE_OK });
+  const letters = await heldLetters(page);
+  await upload(page);
+  await page.getByRole("button", { name: "Analyze bill" }).click();
+  await draftLetter(page);
+  await expect.poll(letters.count).toBe(1);
+  await letters.succeed("Dear Billing Office,");
+  const again = page.getByRole("button", { name: "Draft again" });
+  await again.focus();
+  await again.evaluate((el) => el.scrollIntoView({ block: "end" })); // the button is the last thing on screen
+  await page.keyboard.press("Enter");
+  await expect.poll(letters.count).toBe(2);
+  await letters.fail();
+  const error = page.getByText("The letter service is busy.");
+  await expect(error).toBeInViewport({ ratio: 1 });
+  await expect(again).toBeInViewport({ ratio: 1 });
+
+  await page.keyboard.press("Enter");
+  await expect.poll(letters.count).toBe(3);
+  await page.evaluate(() => window.scrollTo(0, 300));
+  await letters.fail();
+  await expect(error).toBeVisible();
+  await page.waitForTimeout(300); // long enough for an unwanted scroll to show
+  expect(await page.evaluate(() => window.scrollY)).toBe(300);
+});
+
+test("the letter looks locked while a new draft is on its way", async ({ page }) => {
+  mockApi(page, "analyze", { json: ANALYZE_OK });
+  const letters = await heldLetters(page);
+  await upload(page);
+  await page.getByRole("button", { name: "Analyze bill" }).click();
+  await draftLetter(page);
+  await expect.poll(letters.count).toBe(1);
+  await letters.succeed("Dear Billing Office,");
+  const letter = page.getByLabel("Generated dispute letter");
+  const color = () => letter.evaluate((el) => getComputedStyle(el).color);
+  const editable = await color();
+  await page.getByRole("button", { name: "Draft again" }).click();
+  await expect(letter).not.toBeEditable();
+  expect(await color()).not.toBe(editable);
+  const { violations } = await new AxeBuilder({ page }).include("textarea").withRules(["color-contrast"]).analyze();
+  expect(violations).toEqual([]);
+  await letters.fail();
+  await expect(letter).toBeEditable();
+  expect(await color()).toBe(editable);
+});
+
 test("an empty result says nothing was found, not 'complete'", async ({ page }) => {
   mockApi(page, "analyze", { json: { status: "ok", request_id: "e2e", line_items: [], line_items_found: 0 } });
   await upload(page);

@@ -114,7 +114,7 @@ export default function Analyzer() {
   const [letterLoading, setLetterLoading] = useState(false);
   const [letterError, setLetterError] = useState(null);
   const [letter, setLetter] = useState(null);
-  const [letterBasis, setLetterBasis] = useState(null); // the lines and details the letter was drafted from
+  const [letterBasis, setLetterBasis] = useState(null); // the latest draft: its text, and the lines and details it came from
   const letterRequest = useRef(0); // goes up with each draft or new bill, so a late reply is dropped
 
   // The backend sleeps when idle and takes up to 2 minutes to start, so wake it while the
@@ -183,6 +183,7 @@ export default function Analyzer() {
     setUnitEdits({});
     setSource(null);
     setLetter(null);
+    setLetterBasis(null);
     setLetterError(null);
     setLetterLoading(false);
     letterRequest.current += 1;
@@ -290,7 +291,7 @@ export default function Analyzer() {
     const request = ++letterRequest.current;
     setLetterLoading(true);
     setLetterError(null);
-    setLetter(null);
+    // Any letter already on screen stays until a new one arrives, so a failed redraft loses nothing.
     try {
       const response = await fetch("/api/generate-letter", {
         method: "POST",
@@ -306,7 +307,7 @@ export default function Analyzer() {
       if (request !== letterRequest.current) return;
       if (data.letter) {
         setLetter(data.letter);
-        setLetterBasis(basis);
+        setLetterBasis({ ...basis, letter: data.letter });
       } else setLetterError(data.message || "No letter was generated.");
     } catch (err) {
       if (request === letterRequest.current) setLetterError(errorText(err, "We couldn't generate the letter. Please try again."));
@@ -463,6 +464,7 @@ export default function Analyzer() {
               onGenerate={handleGenerateLetter}
               loading={letterLoading}
               letter={letter}
+              drafted={letterBasis}
               onLetterChange={setLetter}
               error={letterError}
             />
