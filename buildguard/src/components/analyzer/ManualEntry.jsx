@@ -15,9 +15,18 @@ function parseMoney(text) {
   return n > 0 && n <= MAX_CHARGED ? n : null;
 }
 
+// The server only takes 5 digits, so say what to do with a modifier (99213-25) or letters (J1100).
+function codeError(code) {
+  if (/^\d{5}$/.test(code)) return null;
+  if (/^\d{5}([\s,/−\p{Pd}]+[a-z\d]{2}|[a-z]{2})+$/iu.test(code)) return `Leave off the modifier: enter just ${code.slice(0, 5)}.`;
+  if (/^(?=.{0,4}\d)(?=.{0,4}[a-z])[a-z\d]{5}([\s,/−\p{Pd}]*[a-z\d]{2})*$/iu.test(code)) return "We can't check codes with letters. Leave this line out.";
+  return "Enter the 5-digit code (CPT/HCPCS), e.g. 99213.";
+}
+
 function validate(row) {
   const errors = {};
-  if (!/^\d{5}$/.test(row.code.trim())) errors.code = "Enter the 5-digit code (CPT/HCPCS), e.g. 99213.";
+  const badCode = codeError(row.code.trim());
+  if (badCode) errors.code = badCode;
   if (parseMoney(row.charged) == null) errors.charged = "Enter the amount charged, e.g. 250.00.";
   const units = Number(row.units);
   if (!Number.isInteger(units) || units < 1 || units > MAX_UNITS) errors.units = `Units must be a whole number from 1 to ${MAX_UNITS}.`;
