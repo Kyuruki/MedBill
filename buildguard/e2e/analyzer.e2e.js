@@ -2020,3 +2020,95 @@ for (const where of ["on the Analyze button", "nowhere"]) {
     await expect(heading).toBeInViewport();
   });
 }
+
+test("scrolling the page with the mouse over a Units box in use leaves its number alone", async ({ page }) => {
+  mockApi(page, "analyze", { json: ANALYZE_OK });
+  await upload(page);
+  await page.getByRole("button", { name: "Analyze bill" }).click();
+  const units = page.getByRole("region", { name: /Line items compared/ }).getByLabel("Units for 99213");
+  await units.fill("5");
+  await units.hover();
+  const before = await page.evaluate(() => window.scrollY);
+  await page.mouse.wheel(0, -200);
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeLessThan(before);
+  await expect(units).toHaveValue("5");
+});
+
+for (const { how, width, height, hasTouch } of [
+  { how: "clicking", width: 1280, height: 800, hasTouch: false },
+  { how: "tapping", width: 390, height: 844, hasTouch: true },
+]) {
+  test.describe(`${how} at ${width}px`, () => {
+    test.use({ viewport: { width, height }, hasTouch });
+    test("a button below a half-filled Units box works first time", async ({ page }) => {
+      const lines = [ANALYZE_OK.line_items[0], { ...ANALYZE_OK.line_items[1], units_hint: 3 }];
+      mockApi(page, "analyze", { json: { ...ANALYZE_OK, line_items: lines } });
+      await upload(page);
+      await page.getByRole("button", { name: "Analyze bill" }).click();
+      const units = page.getByLabel("Units for 99213").locator("visible=true");
+      const use = page.getByRole("button", { name: "Use 3 units" }).locator("visible=true");
+      await units.fill("");
+      await expect(page.getByText("Whole number, 1 to 999").locator("visible=true")).toBeVisible();
+      await use.scrollIntoViewIfNeeded();
+      const box = await use.boundingBox();
+      const at = [box.x + box.width / 2, box.y + box.height / 2];
+      await (hasTouch ? page.touchscreen.tap(...at) : page.mouse.click(...at));
+      await expect(use).toHaveCount(0);
+      await expect(page.getByLabel("Units for 70450").locator("visible=true")).toHaveValue("3");
+      // The box left half filled goes back to its last good number, without the error.
+      await expect(units).toHaveValue("1");
+      await expect(page.getByText("Whole number, 1 to 999")).toHaveCount(0);
+    });
+  });
+}
+
+test("letting go of Shift during a press below a half-filled Units box doesn't lose the press", async ({ page }) => {
+  const lines = [ANALYZE_OK.line_items[0], { ...ANALYZE_OK.line_items[1], units_hint: 3 }];
+  mockApi(page, "analyze", { json: { ...ANALYZE_OK, line_items: lines } });
+  await upload(page);
+  await page.getByRole("button", { name: "Analyze bill" }).click();
+  const table = page.getByRole("region", { name: /Line items compared/ });
+  await table.getByLabel("Units for 99213").fill("");
+  await page.keyboard.down("Shift");
+  await table.getByRole("button", { name: "Use 3 units" }).hover();
+  await page.mouse.down();
+  await page.keyboard.up("Shift");
+  await page.mouse.up();
+  await expect(table.getByLabel("Units for 70450")).toHaveValue("3");
+});
+
+for (const [how, leave] of [
+  ["the mouse wheel", (page) => page.mouse.wheel(0, -50)],
+  ["a right-click elsewhere", (page) => page.getByRole("heading", { level: 1 }).click({ button: "right" })],
+  ["the Tab key", (page) => page.keyboard.press("Tab")],
+]) {
+  test(`leaving a half-filled Units box with ${how} leaves no gap under it`, async ({ page }) => {
+    mockApi(page, "analyze", { json: ANALYZE_OK });
+    await upload(page);
+    await page.getByRole("button", { name: "Analyze bill" }).click();
+    const units = page.getByRole("region", { name: /Line items compared/ }).getByLabel("Units for 99213");
+    await units.fill("");
+    await units.hover();
+    await leave(page);
+    await expect(units).toHaveValue("1");
+    await expect(page.getByText("Whole number, 1 to 999")).toHaveCount(0);
+  });
+}
+
+test("reading why multiples can be high doesn't lose the results, units or edited letter", async ({ page, context }) => {
+  mockApi(page, "analyze", { json: ANALYZE_OK });
+  mockApi(page, "generate-letter", { json: { letter: "Dear Billing Office," } });
+  await upload(page);
+  await page.getByRole("button", { name: "Analyze bill" }).click();
+  const units = page.getByRole("region", { name: /Line items compared/ }).getByLabel("Units for 70450");
+  await units.fill("2");
+  await draftLetter(page);
+  const letter = page.getByLabel("Generated dispute letter");
+  await letter.fill("Edited by me.");
+
+  const opened = context.waitForEvent("page", { timeout: 5000 });
+  await page.getByRole("link", { name: "why (opens in a new tab)" }).click();
+  await expect(await opened).toHaveURL(/\/faq$/);
+  await expect(letter).toHaveValue("Edited by me.");
+  await expect(units).toHaveValue("2");
+});
