@@ -114,15 +114,27 @@ SECRET_ANTHROPIC = modal.Secret.from_name("anthropic-secret")
 SECRET_PROXY_AUTH = modal.Secret.from_name("proxy-auth")
 
 # --- Stage 1 extraction patterns (no AI) ---
-CODE_PATTERN = re.compile(r"\b(\d{5})\b")
+# Five digits with decimals after them are an amount: "12345.00" was read as code 12345 too.
+CODE_PATTERN = re.compile(r"\b(\d{5})\b(?!\.\d)")
 # The leading lookbehind stops the match from starting mid-number, which is what made
 # the old pattern read "12345.00" as "345.00" (always downward, so the worst line on a
 # bill got a green badge). The optional comma lets a comma-less thousands amount match
 # whole; the {0,4} bound is kept so a long OCR digit run can neither backtrack
 # pathologically nor parse as an absurd charge. A money amount never has a leading zero
 # (except cents), which is what keeps padded reference numbers like "REF#00123456.78"
-# from being read as a $123,456.78 charge.
-MONEY_PATTERN = re.compile(r"(?<![\d.,])\$?\s?(0\.\d{2}|[1-9]\d{0,2}(?:,?\d{3}){0,4}\.\d{2})")
+# from being read as a $123,456.78 charge. The lookaheads at the end leave out numbers that
+# only start like money: a date ("11.01.2026" was $11.01), a thousands comma read as a dot
+# ("1.250.00" was $1.25), and a dose or strength ("0.25 mL", "0.90%").
+MONEY_PATTERN = re.compile(
+    r"(?<![\d.,])\$?\s?(0\.\d{2}|[1-9]\d{0,2}(?:,?\d{3}){0,4}\.\d{2})"
+    r"(?!\.?\d)(?!\s{0,3}(?:%|(?:mcg|mg|gm|ml)\b))",
+    re.IGNORECASE,
+)
+# Money taken off the bill, by what touches the amount: "-250.00", "$-250.00", "(250.00)",
+# "250.00-", "250.00 CR". A dash or bracket standing apart is a column gap or a table border.
+MINUS_BEFORE = re.compile(r"(?:^|[\s|:])(?:\$[-−–]|[-−–](?:\$\s?)?)$")
+BRACKET_BEFORE = re.compile(r"\([-−–]?\$?$")
+MINUS_AFTER = re.compile(r"[-−–](?![\d$])|\s?CR\b", re.IGNORECASE)
 
 # Lines that are addresses, totals, or account references contain 5-digit numbers that
 # are not billing codes (ZIPs, MRNs, invoice numbers). Rejecting the whole line is safer
@@ -130,13 +142,20 @@ MONEY_PATTERN = re.compile(r"(?<![\d.,])\$?\s?(0\.\d{2}|[1-9]\d{0,2}(?:,?\d{3}){
 # missed one, because generate_letter will happily re-verify it and argue it.
 NON_ITEM_LINE = re.compile(
     r"\b(zip|account|acct|mrn|invoice|statement\s*(no|number|date)|patient\s*(id|no|number)"
-    r"|total|subtotal|balance|amount\s+due|due\s+by|payment|adjustment|insurance\s+paid"
+    r"|totals?|subtotals?|balance|amount\s+due|due\s+by|payments?|adjustments?|insurance\s+paid"
     r"|guarantor|policy|group\s*(no|number)|phone|fax)\b",
     re.IGNORECASE,
 )
 # "AUSTIN TX 78704" — a US ZIP right after a state abbreviation is never a CPT code.
 # 10021 and 11042 are simultaneously real ZIPs and real CPT codes, so this matters.
-ZIP_AFTER_STATE = re.compile(r"\b[A-Za-z]{2}\.?\s+(\d{5})(?:-\d{4})?\b")
+# Only real abbreviations count: "ER 99284" and "HC 85025" are charges. CT, MD and PA are also a
+# scan, a doctor and a physician assistant, so those need the first digit their ZIPs have.
+# NO and PO aren't states, but the number after them is a reference: "Claim No 45219".
+ZIP_AFTER_STATE = re.compile(
+    r"\b(?:A[AEKLPRSZ]|C[AO]|D[CE]|FL|G[AU]|HI|I[ADLN]|K[SY]|LA|M[AEINOPST]|N[CDEHJMOVY]|O[HKR]|P[OR]|RI"
+    r"|S[CD]|T[NX]|UT|V[AIT]|W[AIVY]|CT(?=\.?\s+0)|MD(?=\.?\s+2)|PA(?=\.?\s+1)|(?:FM|MH|PW)(?=\.?\s+969))\.?\s+(\d{5})(?:-\d{4})?\b",
+    re.IGNORECASE,
+)
 # A small whole number standing alone right before the first amount, after the code:
 # "85025 Complete blood count 3 $90.00". It is usually the Qty column, but a description
 # can end in a number too, so it is only ever offered to the user as a hint, never applied.
@@ -153,6 +172,16 @@ def qty_before_amount(between: str) -> Optional[int]:
     if not tokens or not re.fullmatch(r"\d{1,3}", tokens[-1]):
         return None
     return int(tokens[-1])
+
+
+def is_credit(line: str, money: re.Match) -> bool:
+    """True when the amount is marked as money taken off the bill, not charged."""
+    before, after = line[:money.start(1)], line[money.end(1):]
+    return bool(
+        MINUS_BEFORE.search(before)
+        or MINUS_AFTER.match(after)
+        or (BRACKET_BEFORE.search(before) and after.startswith(")"))
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -331,7 +360,7 @@ def extract_line_items(text: str) -> list[dict]:
     """Pull structured billing line items out of raw OCR text using regex only.
 
     A 5-digit code is kept only when its line also contains a dollar amount AND the
-    line does not look like an address, total, or account reference. The dollar-amount
+    line does not look like an address, total, account reference or credit. The dollar-amount
     test alone is not enough: ZIPs, MRNs and invoice numbers routinely share a line with
     money, and several US ZIPs (10021, 11042) are also valid CPT codes, so they used to
     surface as fabricated line items that the letter would then argue.
@@ -357,6 +386,8 @@ def extract_line_items(text: str) -> list[dict]:
         if amounts[0] > MAX_CHARGED_AMOUNT:
             continue
         first_money = MONEY_PATTERN.search(line)
+        if is_credit(line, first_money):
+            continue
         between = line[code_match.end():first_money.start()] if first_money.start() > code_match.end() else ""
         qty = qty_before_amount(between)
         units_hint = qty if qty is not None and 2 <= qty <= MAX_UNITS else None
