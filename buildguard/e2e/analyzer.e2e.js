@@ -1632,6 +1632,32 @@ test("editing typed-in codes after their results says so, until they're checked 
   await expect(page.getByText(EDITED)).toHaveCount(0);
 });
 
+test("typed-in codes changed back to the ones checked no longer say they changed", async ({ page }) => {
+  mockApi(page, "lookup", { json: result([line("99213", 250, 91)]) });
+  await page.goto("/analyze");
+  await page.getByRole("button", { name: "Type the codes in yourself" }).click();
+  const code = page.getByLabel(/^Code/).first();
+  const amount = page.getByLabel("Amount charged").first();
+  const units = page.locator("#manual-entry").getByLabel("Units").first();
+  await code.fill("99213");
+  await amount.fill("250");
+  await page.getByRole("button", { name: "Check these codes" }).click();
+  const complete = page.getByText(/Analysis complete/);
+  await expect(complete).toBeVisible();
+  for (const [field, other, back] of [[code, "9921", "99213"], [amount, "", "250.00"], [amount, "25", "$250"], [units, "2", "1"]]) {
+    await field.fill(other);
+    await expect(page.getByText(EDITED)).toBeVisible();
+    await field.fill(back);
+    await expect(complete).toBeVisible();
+    await expect(page.getByText(EDITED)).toHaveCount(0);
+  }
+  await page.getByRole("button", { name: "Add another line" }).click();
+  await expect(page.getByText(EDITED)).toBeVisible();
+  await page.getByRole("button", { name: "Remove line 2" }).click();
+  await expect(complete).toBeVisible();
+  await expect(page.getByText(EDITED)).toHaveCount(0);
+});
+
 test("choosing the open bill again while typed-in codes are checked goes back to the bill", async ({ page }) => {
   mockApi(page, "analyze", { json: ANALYZE_OK });
   const held = [];
@@ -2284,5 +2310,32 @@ for (const width of [320, 390, 1280]) {
     await expect(error).toHaveCount(0);
     await page.emulateMedia({ media: "screen" });
     await expect(error).toBeVisible();
+  });
+}
+
+for (const width of [390, 1280]) {
+  test(`a half-filled Units box prints the units its line is compared with at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    mockApi(page, "analyze", { json: ANALYZE_OK });
+    await upload(page);
+    await page.getByRole("button", { name: "Analyze bill" }).click();
+    const box = page.getByLabel("Units for 99213").locator("visible=true");
+    const printed = page.locator("tr, li", { hasText: "99213" }).getByText("2", { exact: true }).locator("visible=true");
+    await box.fill("2");
+    for (const typed of ["", "0"]) {
+      await box.fill(typed);
+      await expect(printed).toHaveCount(0);
+      await page.emulateMedia({ media: "print" });
+      await expect(printed).toHaveCount(1);
+      await expect(box).toHaveCSS("opacity", "0");
+      await page.emulateMedia({ media: "screen" });
+      await expect(printed).toHaveCount(0);
+      await expect(box).toHaveValue(typed);
+      await expect(box).toBeFocused();
+    }
+    await box.fill("3");
+    await page.emulateMedia({ media: "print" });
+    await expect(box).toHaveValue("3");
+    await expect(box).toHaveCSS("opacity", "1");
   });
 }

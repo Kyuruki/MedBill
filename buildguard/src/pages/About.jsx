@@ -27,7 +27,8 @@ export default function About() {
         </p>
       </div>
 
-      <dl className="mt-12 grid max-w-3xl gap-6 sm:grid-cols-3">
+      {/* Three across only while each has room for its longest word at large text sizes. */}
+      <dl className="mt-12 grid max-w-3xl gap-6 sm:grid-cols-[repeat(auto-fit,minmax(min(100%,11rem),1fr))]">
         {[
           ["Independent", "Not affiliated with CMS, Medicare, or any insurer."],
           ["Transparent", "Rates come from public CMS fee schedules. Codes it can't confirm are marked Unverified."],

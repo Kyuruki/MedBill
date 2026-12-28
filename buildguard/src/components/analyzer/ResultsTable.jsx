@@ -67,7 +67,7 @@ function UnitsInput({ li, onUnits, label }) {
     };
   }, [hasError, pressing]);
   return (
-    <span className="inline-flex flex-col items-end">
+    <span className="relative inline-flex flex-col items-end">
       <input
         type="number"
         inputMode="numeric"
@@ -87,8 +87,15 @@ function UnitsInput({ li, onUnits, label }) {
         onBlur={() => setDraft(null)}
         // Browsers step a focused number box on scroll, which would change the units unnoticed.
         onWheel={(e) => e.currentTarget.blur()}
-        className={`tnums w-16 rounded-md border bg-paper px-2 py-1 text-right font-mono text-sm text-ink focus-visible:border-brand-500 ${draft !== null ? "border-flag" : "border-line"}`}
+        className={`tnums w-16 rounded-md border bg-paper px-2 py-1 text-right font-mono text-sm text-ink focus-visible:border-brand-500 ${draft !== null ? "border-flag print:absolute print:opacity-0" : "border-line"}`}
       />
+      {/* On paper, the units the line is compared with, not what's half typed. The box is only made
+          see-through there: hiding it would take its focus, and with it what's typed. */}
+      {hasError && (
+        <span className="hidden w-16 rounded-md border border-line bg-paper px-2 py-1 text-right font-mono text-sm text-ink print:block">
+          {li.units || 1}
+        </span>
+      )}
       {(hasError || pressing) && (
         <span id={errorId} className={`mt-1 font-sans text-xs font-medium text-flag print:hidden ${hasError ? "" : "invisible"}`}>
           Whole number, 1 to 999

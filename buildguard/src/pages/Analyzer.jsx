@@ -151,7 +151,7 @@ export default function Analyzer() {
   const [details, setDetails] = useState(EMPTY_DETAILS);
   const [letterLoading, setLetterLoading] = useState(false);
   const [letterError, setLetterError] = useState(null);
-  const [letterErrorHidden, setLetterErrorHidden] = useState(false); // it came while the results were hidden
+  const [letterNews, setLetterNews] = useState(""); // what screen readers are told of the last draft, until the next request
   const [letter, setLetter] = useState(null);
   const [letterBasis, setLetterBasis] = useState(null); // the latest draft: its text, and the lines and details it came from
   // Goes up whenever the results are cleared, so a late reply never shows under another file or sample.
@@ -250,6 +250,7 @@ export default function Analyzer() {
     setLetter(null);
     setLetterBasis(null);
     setLetterError(null);
+    setLetterNews("");
     setLetterLoading(false);
     letterRequest.current += 1;
     // The next bill may be someone else's: don't carry a name or account number over.
@@ -341,7 +342,7 @@ export default function Analyzer() {
     setAnalyzeError(null);
     setDropError(null);
     stopWaiting();
-    setLetterErrorHidden(false); // already told, or about to be cleared
+    if (!working) setLetterNews(""); // already told; what comes during a request waits for its end
     setAnalyzing(true);
     const request = resultRequest.current;
     try {
@@ -382,10 +383,10 @@ export default function Analyzer() {
   }
 
   // The check being made, or the error from the last one, is about the values before this edit.
-  function handleManualEdit() {
+  function handleManualEdit(items) {
     if (lookingUp) stopWaiting();
     else setLookupStopped(false);
-    if (source === "manual") setCodesEdited(true);
+    if (source === "manual") setCodesEdited(JSON.stringify(items) !== result.typed); // not if changed back
     if (analyzeError?.failed === "lookup") setAnalyzeError(null);
   }
 
@@ -400,7 +401,7 @@ export default function Analyzer() {
       stopWaiting();
       setCodesEdited(false);
     } else clearResults();
-    setLetterErrorHidden(false); // already told, or about to be cleared
+    if (!working) setLetterNews(""); // as in analyzeFile
     setLookingUp(true);
     const request = resultRequest.current;
     try {
@@ -425,7 +426,8 @@ export default function Analyzer() {
 
   function failLetter(text) {
     setLetterError(text);
-    setLetterErrorHidden(Boolean(resultsRef.current?.closest("[hidden]")));
+    // It's told where it shows, unless the results are hidden.
+    setLetterNews(resultsRef.current?.closest("[hidden]") ? `Your letter wasn't drafted. ${text}` : "");
   }
 
   async function handleGenerateLetter() {
@@ -450,6 +452,7 @@ export default function Analyzer() {
       if (data.letter) {
         setLetter(data.letter);
         setLetterBasis({ ...basis, letter: data.letter });
+        setLetterNews("Your letter is ready.");
       } else failLetter(data.message || "No letter was generated.");
     } catch (err) {
       if (request === letterRequest.current) failLetter(errorText(err, "We couldn't generate the letter. Please try again."));
@@ -489,13 +492,9 @@ export default function Analyzer() {
     ? "Still working. This can take up to 2 minutes. Keep this page open."
     : "This usually takes 5 to 15 seconds, longer if the server has been idle.";
   // For screen readers: the letter's wait and arrival. Held back while the results are hidden, since
-  // new ones would replace the letter. An error is told where it shows, unless it came while hidden.
+  // new ones would replace the letter.
   let letterStatus = "";
-  if (!working) {
-    if (letterLoading) letterStatus = `Drafting your letter. ${letterWait}`;
-    else if (letterError) letterStatus = letterErrorHidden ? `Your letter wasn't drafted. ${letterError}` : "";
-    else if (letterBasis) letterStatus = "Your letter is ready.";
-  }
+  if (!working) letterStatus = letterLoading ? `Drafting your letter. ${letterWait}` : letterNews;
 
   return (
     <Container as="section" className="py-12 sm:py-16 print:py-0">
