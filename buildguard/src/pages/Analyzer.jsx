@@ -297,7 +297,7 @@ export default function Analyzer() {
     setDropError(null);
     clearResults();
     setSource("sample");
-    setResult(SAMPLE_RESULT);
+    setResult({ ...SAMPLE_RESULT }); // a new object each time, so asking again goes back to it
   }
 
   function handleAnalyze() {

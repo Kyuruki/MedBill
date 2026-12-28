@@ -1,4 +1,5 @@
 import { useEffect, useId, useState } from "react";
+import { flushSync } from "react-dom";
 import { Button } from "../ui.jsx";
 import { codeKind } from "../../content.js";
 
@@ -89,7 +90,7 @@ function UnitsInput({ li, onUnits, label }) {
         className={`tnums w-16 rounded-md border bg-paper px-2 py-1 text-right font-mono text-sm text-ink focus-visible:border-brand-500 ${draft !== null ? "border-flag" : "border-line"}`}
       />
       {(hasError || pressing) && (
-        <span id={errorId} className={`mt-1 font-sans text-xs font-medium text-flag ${hasError ? "" : "invisible print:hidden"}`}>
+        <span id={errorId} className={`mt-1 font-sans text-xs font-medium text-flag print:hidden ${hasError ? "" : "invisible"}`}>
           Whole number, 1 to 999
         </span>
       )}
@@ -103,16 +104,27 @@ const HINT_BUTTON = "font-medium text-brand-700 underline underline-offset-2 hov
 
 function UnitsHint({ li, onUnits }) {
   if (!onUnits || !li.units_hint || li.units_confirmed || !li.found_in_fee_schedule) return null;
+  const confirm = (e, units) => {
+    // These buttons go once pressed. From the keyboard (no click count), move focus to the line's
+    // Units box; a mouse or finger has no focus to keep, and focusing would open a phone's keypad.
+    if (e.detail !== 0) return onUnits(li.index, units);
+    const box = e.currentTarget.closest("li, tr").querySelector("input");
+    box.focus();
+    flushSync(() => onUnits(li.index, units)); // the line gets shorter, which can move the box up
+    // Clear of the sticky header. A scroll margin doesn't reach out of the table's own scroll area.
+    const header = document.querySelector("header").getBoundingClientRect().bottom;
+    if (box.getBoundingClientRect().top < header + 8) box.scrollIntoView({ block: "center" });
+  };
   return (
     <div className="mt-2 rounded-md bg-warn-bg px-3 py-2 font-sans text-sm text-ink">
       <p>
         Your bill may show {li.units_hint} units on this line. The figures above are for 1 unit until you confirm.
       </p>
       <p className="mt-1 flex flex-wrap gap-x-4 gap-y-1 print:hidden">
-        <button type="button" onClick={() => onUnits(li.index, li.units_hint)} className={HINT_BUTTON}>
+        <button type="button" onClick={(e) => confirm(e, li.units_hint)} className={HINT_BUTTON}>
           Use {li.units_hint} units
         </button>
-        <button type="button" onClick={() => onUnits(li.index, 1)} className={HINT_BUTTON}>
+        <button type="button" onClick={(e) => confirm(e, 1)} className={HINT_BUTTON}>
           It's 1 unit
         </button>
       </p>
@@ -169,7 +181,7 @@ const multipleText = (li) => (li.overcharge_multiple != null ? `${li.overcharge_
 function Stat({ label, value, note, tone = "ink", mark = false }) {
   const tones = { ink: "text-ink", flag: "text-flag" };
   return (
-    <div>
+    <div className="basis-[calc(50%-1rem)]">
       <dt className="text-xs font-medium uppercase tracking-wide text-muted">{label}</dt>
       <dd className={`tnums mt-1 font-mono text-2xl font-semibold ${tones[tone]}`}>{mark ? <span className="hi-mark">{value}</span> : value}</dd>
       {note && <dd className="font-sans text-xs text-muted">{note}</dd>}
@@ -219,7 +231,8 @@ export default function ResultsTable({ lineItems, summary, onRetry, onManual, on
 
   return (
     <div className="space-y-6">
-      <dl className="print:break-inside-avoid grid grid-cols-2 gap-x-6 gap-y-5 rounded-[var(--radius-card)] border border-line bg-paper-2 p-5 sm:grid-cols-3">
+      {/* Wrapping rather than fixed columns on phones, so a large amount takes the width it needs. */}
+      <dl className="print:break-inside-avoid flex flex-wrap gap-x-6 gap-y-5 rounded-[var(--radius-card)] border border-line bg-paper-2 p-5 sm:grid sm:grid-cols-3">
         <Stat label="Total charged" value={money(summary.totalCharged)} />
         <Stat
           label="Highest vs. reference"
@@ -248,7 +261,7 @@ export default function ResultsTable({ lineItems, summary, onRetry, onManual, on
               </span>
               <StatusBadge status={status} />
             </div>
-            <dl className="tnums mt-3 grid grid-cols-3 gap-2 font-mono text-sm">
+            <dl className="tnums mt-3 flex flex-wrap gap-2 font-mono text-sm *:flex-1">
               <div>
                 <dt className="font-sans text-xs text-muted">Charged</dt>
                 <dd className="text-ink">{money(li.charged)}</dd>

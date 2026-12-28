@@ -2112,3 +2112,173 @@ test("reading why multiples can be high doesn't lose the results, units or edite
   await expect(letter).toHaveValue("Edited by me.");
   await expect(units).toHaveValue("2");
 });
+
+const BIG_AMOUNTS = [
+  { code: "70450", charged: 12450, found_in_fee_schedule: true, rate_source: "physician_fee_schedule", medicare_rate: 211.02, overcharge_amount: 12238.98, overcharge_multiple: 59 },
+  { code: "99285", charged: 69680, found_in_fee_schedule: true, rate_source: "physician_fee_schedule", medicare_rate: 14516.67, overcharge_amount: 55163.33, overcharge_multiple: 4.8 },
+];
+const HUGE_AMOUNT = { ...BIG_AMOUNTS[0], charged: 1234567, medicare_rate: 123456.7, overcharge_amount: 1111110.3, overcharge_multiple: 10 };
+
+for (const width of [320, 390, 1280]) {
+  for (const [size, lines] of [["five-figure", BIG_AMOUNTS], ["seven-figure", [HUGE_AMOUNT]]]) {
+    test(`${size} amounts in the results keep clear of each other at ${width}px`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 800 });
+      mockApi(page, "analyze", { json: result(lines) });
+      await upload(page);
+      await page.getByRole("button", { name: "Analyze bill" }).click();
+      await expect(page.getByRole("heading", { name: "Your results" })).toBeVisible();
+      const clashes = await page.evaluate(() => {
+        const found = [];
+        for (const list of document.querySelectorAll("main dl")) {
+          if (!list.checkVisibility()) continue;
+          const edge = list.getBoundingClientRect().right;
+          const figures = [...list.querySelectorAll("dd")].map((dd) => {
+            const range = document.createRange();
+            range.selectNodeContents(dd);
+            return { text: dd.textContent, box: range.getBoundingClientRect() };
+          });
+          for (const a of figures) {
+            if (a.box.right > edge) found.push(`${a.text} leaves its box`);
+            for (const b of figures) {
+              const sameRow = a.box.top < b.box.bottom && b.box.top < a.box.bottom;
+              if (a !== b && sameRow && a.box.left <= b.box.left && b.box.left - a.box.right < 7) found.push(`${a.text} | ${b.text}`);
+            }
+          }
+        }
+        return found;
+      });
+      expect(clashes).toEqual([]);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    });
+  }
+}
+
+for (const width of [320, 390, 1280]) {
+  for (const [name, key, units] of [["Use 3 units", "Enter", "3"], ["It's 1 unit", "Space", "1"]]) {
+    test(`pressing "${name}" by keyboard moves focus to that line's Units box at ${width}px`, async ({ page }) => {
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await page.setViewportSize({ width, height: 800 });
+      const lines = ANALYZE_OK.line_items.map((li) => (li.found_in_fee_schedule ? { ...li, units_hint: 3 } : li));
+      mockApi(page, "analyze", { json: result(lines) });
+      await upload(page);
+      await page.getByRole("button", { name: "Analyze bill" }).click();
+      const button = page.getByRole("button", { name }).locator("visible=true").nth(1);
+      await button.focus();
+      // With the button just under the sticky header, the box above it starts out behind the header.
+      await button.evaluate((b) => window.scrollBy(0, b.getBoundingClientRect().top - document.querySelector("header").offsetHeight - 8));
+      await page.keyboard.press(key);
+      const box = page.getByLabel("Units for 70450").locator("visible=true");
+      await expect(box).toBeFocused();
+      await expect(box).toHaveValue(units);
+      const gap = await box.evaluate((b) => b.getBoundingClientRect().top - document.querySelector("header").getBoundingClientRect().bottom);
+      expect(gap).toBeGreaterThanOrEqual(5); // room for the focus ring
+    });
+  }
+}
+
+test("the Units box focused by keyboard is clear of the header after its suggestion goes", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const [checked, hinted] = [ANALYZE_OK.line_items[0], { ...ANALYZE_OK.line_items[1], units_hint: 3 }];
+  mockApi(page, "analyze", { json: result([checked, hinted, ...Array(15).fill(checked)]) });
+  await upload(page);
+  await page.getByRole("button", { name: "Analyze bill" }).click();
+  const table = page.getByRole("region", { name: /Line items compared/ });
+  const box = table.getByLabel("Units for 70450");
+  await table.getByRole("button", { name: "Use 3 units" }).focus();
+  // On screen now, but the line gets shorter once the suggestion goes, and the box moves up.
+  await box.evaluate((b) => window.scrollBy(0, b.getBoundingClientRect().top - 85));
+  await page.keyboard.press("Enter");
+  await expect(box).toBeFocused();
+  await expect(table.getByRole("button", { name: "Use 3 units" })).toHaveCount(0);
+  const gap = await box.evaluate((b) => b.getBoundingClientRect().top - document.querySelector("header").getBoundingClientRect().bottom);
+  expect(gap).toBeGreaterThanOrEqual(5);
+});
+
+for (const { how, width, hasTouch } of [
+  { how: "clicking", width: 1280, hasTouch: false },
+  { how: "tapping", width: 390, hasTouch: true },
+]) {
+  test.describe(`${how} a units suggestion`, () => {
+    test.use({ viewport: { width, height: 800 }, hasTouch });
+    test("doesn't move focus into the Units box", async ({ page }) => {
+      mockApi(page, "analyze", { json: result([{ ...ANALYZE_OK.line_items[1], units_hint: 3 }]) });
+      await upload(page);
+      await page.getByRole("button", { name: "Analyze bill" }).click();
+      const use = page.getByRole("button", { name: "Use 3 units" }).locator("visible=true");
+      await (hasTouch ? use.tap() : use.click());
+      const box = page.getByLabel("Units for 70450").locator("visible=true");
+      await expect(box).toHaveValue("3");
+      await expect(box).not.toBeFocused();
+    });
+  });
+}
+
+for (const width of [320, 390, 1280]) {
+  test(`opening the sample again goes back to it at ${width}px`, async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" }); // so each press starts from a page that has stopped scrolling
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto("/analyze");
+    const open = page.getByRole("button", { name: "See a sample analysis" });
+    const heading = page.getByRole("heading", { name: "Sample results" });
+    for (let press = 1; press <= 3; press++) {
+      await open.click();
+      await expect(heading, `press ${press}`).toBeFocused();
+      await expect.poll(async () => Math.round((await heading.boundingBox()).y), `press ${press}`).toBe(96);
+    }
+  });
+}
+
+test("a typed code that can't be checked says what to do about it", async ({ page }) => {
+  const calls = mockApi(page, "lookup", { json: result([ANALYZE_OK.line_items[0]]) });
+  await page.goto("/analyze");
+  await page.getByRole("button", { name: "Type the codes in yourself" }).click();
+  const code = page.getByLabel("Code", { exact: true });
+  await page.getByLabel("Amount charged").fill("250");
+  const modifier = "Leave off the modifier: enter just 99213.";
+  const letters = "We can't check codes with letters. Leave this line out.";
+  const digits = "Enter the 5-digit code (CPT/HCPCS), e.g. 99213.";
+  for (const [typed, message] of [
+    ["99213-25", modifier],
+    [" 99213 25 ", modifier],
+    ["99213–LT", modifier],
+    ["99213tc", modifier],
+    ["99213-25-59", modifier],
+    ["99213—25", modifier], // some phones turn two hyphens into a long dash
+    ["99213−25", modifier],
+    ["99213/25", modifier],
+    ["J1100", letters],
+    ["j1100-JW", letters],
+    ["0001U", letters],
+    ["9921", digits],
+    ["992135", digits],
+    ["99213-2512", digits],
+    ["visit", digits],
+    ["", digits],
+  ]) {
+    await code.fill(typed);
+    await page.getByRole("button", { name: "Check these codes" }).click();
+    await expect(code, `"${typed}"`).toHaveAccessibleDescription(message);
+    await expect(code).toBeFocused();
+  }
+  expect(calls).toHaveLength(0);
+  await code.fill(" 99213 ");
+  await page.getByRole("button", { name: "Check these codes" }).click();
+  await expect(page.getByRole("heading", { name: "Your results" })).toBeVisible();
+  expect(calls[0].postDataJSON().line_items[0].code).toBe("99213");
+});
+
+for (const width of [320, 390, 1280]) {
+  test(`an emptied Units box doesn't print its error at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    mockApi(page, "analyze", { json: ANALYZE_OK });
+    await upload(page);
+    await page.getByRole("button", { name: "Analyze bill" }).click();
+    await page.getByLabel("Units for 99213").locator("visible=true").fill("");
+    const error = page.getByText("Whole number, 1 to 999").locator("visible=true");
+    await expect(error).toBeVisible();
+    await page.emulateMedia({ media: "print" });
+    await expect(error).toHaveCount(0);
+    await page.emulateMedia({ media: "screen" });
+    await expect(error).toBeVisible();
+  });
+}
