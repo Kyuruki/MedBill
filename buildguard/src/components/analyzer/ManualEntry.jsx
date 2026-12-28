@@ -48,7 +48,7 @@ function Input({ id, label, value, onChange, error, inputMode, className = "", p
 
 // Fallback for bills that won't OCR: the patient types each line's code, amount and
 // units. Only these three values are sent, and the server looks the rates up itself.
-// `onEdit` runs on every change, so a check of the old values can be dropped.
+// `onEdit` runs on every change, so a check of the old values, or its error, can be dropped.
 export default function ManualEntry({ onSubmit, onEdit, submitting }) {
   const baseId = useId();
   const [rows, setRows] = useState(() => [blankRow()]);
@@ -125,6 +125,9 @@ export default function ManualEntry({ onSubmit, onEdit, submitting }) {
                 onClick={() => {
                   onEdit();
                   setRows((rs) => rs.filter((x) => x.id !== r.id));
+                  // This button goes with its line, so focus the next line's code, or the one before it.
+                  const near = rows[i + 1] ?? rows[i - 1];
+                  requestAnimationFrame(() => document.getElementById(`${baseId}-${near.id}-code`)?.focus());
                 }}
                 className="mt-6 rounded-lg px-2 py-2 text-sm font-medium text-brand-700 hover:bg-brand-50"
                 aria-label={`Remove line ${i + 1}`}

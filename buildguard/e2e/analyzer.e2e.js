@@ -1,3 +1,4 @@
+import { writeFile } from "node:fs/promises";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 
@@ -1027,6 +1028,20 @@ test("adding or removing a line while codes are checked drops that check too", a
   await expect(page.getByLabel("Code")).toHaveValue("99213");
 });
 
+test("removing a typed-in line moves keyboard focus to the next line, or the one before", async ({ page }) => {
+  await page.goto("/analyze");
+  await page.getByRole("button", { name: "Type the codes in yourself" }).click();
+  for (const code of ["99213", "80053", "85025"]) {
+    if (code !== "99213") await page.getByRole("button", { name: "Add another line" }).click();
+    await page.getByLabel("Code").last().fill(code);
+  }
+  const focused = page.locator("input:focus");
+  await page.getByRole("button", { name: "Remove line 2" }).press("Enter");
+  await expect(focused).toHaveValue("85025");
+  await page.getByRole("button", { name: "Remove line 2" }).press("Enter");
+  await expect(focused).toHaveValue("99213");
+});
+
 test("a failed code check leaves keyboard focus on its button, and Enter retries", async ({ page }) => {
   const held = await heldLookup(page);
   await expect(page.getByRole("button", { name: "Checking…" })).toBeDisabled();
@@ -1058,12 +1073,12 @@ const NOTES = { name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("
 const HUGE = { name: "huge.png", mimeType: "image/png", buffer: Buffer.alloc(4 * 1024 * 1024 + 1) };
 
 // Drops a small made-up file on the upload box.
-async function dropFile(page, { name, mimeType }) {
-  const dataTransfer = await page.evaluateHandle(([n, type]) => {
+async function dropFile(page, { name, mimeType, content = "made up", lastModified = Date.now() }) {
+  const dataTransfer = await page.evaluateHandle(([n, type, text, modified]) => {
     const dt = new DataTransfer();
-    dt.items.add(new File(["made up"], n, { type }));
+    dt.items.add(new File([text], n, { type, lastModified: modified }));
     return dt;
-  }, [name, mimeType]);
+  }, [name, mimeType, content, lastModified]);
   await page.locator("label", { hasText: "PNG, JPEG, or PDF" }).dispatchEvent("drop", { dataTransfer });
 }
 
@@ -1151,3 +1166,172 @@ for (const width of [390, 1280]) {
     expect(overflow).toBeLessThanOrEqual(0);
   });
 }
+
+const SAME = { name: "bill.png", mimeType: "image/png", lastModified: 1_700_000_000_000 };
+
+test("dropping the same file again keeps its results, units and edited letter; a different one clears them", async ({ page }) => {
+  const calls = mockApi(page, "analyze", { json: ANALYZE_OK });
+  mockApi(page, "generate-letter", { json: { status: "ok", letter: "Dear Billing Office," } });
+  await page.goto("/analyze");
+  await dropFile(page, SAME);
+  await page.getByRole("button", { name: "Analyze bill" }).click();
+  const units = page.getByLabel("Units for 70450").filter({ visible: true }); // a card on phones, a table row above that
+  await units.fill("3");
+  await page.getByLabel("Your name").fill("Made-up Name");
+  await draftLetter(page);
+  const letter = page.getByLabel("Generated dispute letter");
+  await letter.fill("My edited letter.");
+
+  await dropFile(page, NOTES);
+  await expect(page.getByText("notes.txt: That file type isn't supported")).toBeVisible();
+  await dropFile(page, SAME);
+  await expect(page.getByText(/notes.txt/)).toHaveCount(0);
+  const kept = page.getByText("bill.png is already open, so nothing was cleared.");
+  await expect(kept).toBeVisible();
+  await expect(units).toHaveValue("3");
+  await expect(page.getByLabel("Your name")).toHaveValue("Made-up Name");
+  await expect(letter).toHaveValue("My edited letter.");
+  await expect(page.getByText("Selected: bill.png")).toBeVisible();
+
+  // Same name, type and size, but saved at another time: a different bill.
+  await dropFile(page, { ...SAME, lastModified: SAME.lastModified + 1000 });
+  await expect(page.getByText("Selected: bill.png")).toBeVisible();
+  await expect(letter).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Your results" })).toHaveCount(0);
+  await expect(kept).toHaveCount(0);
+  expect(calls).toHaveLength(1);
+});
+
+test("dropping the same file while it's being read doesn't interrupt it", async ({ page }) => {
+  const held = await heldAnalyses(page);
+  await page.goto("/analyze");
+  await dropFile(page, SAME);
+  await page.getByRole("button", { name: "Analyze bill" }).click();
+  await expect.poll(() => held.length).toBe(1);
+  await dropFile(page, SAME);
+  await expect(page.getByText("Analyzing your bill…")).toBeVisible();
+  await held[0].fulfill({ json: ANALYZE_OK });
+  await expect(page.getByRole("heading", { name: "Your results" })).toBeVisible();
+  expect(held).toHaveLength(1);
+});
+
+// Picks a file through Chrome's own input code, which, like a person's picker and unlike
+// setInputFiles, fires no change event when the input already holds that file.
+async function pickFile(page, path) {
+  const opened = page.waitForEvent("filechooser");
+  await page.locator("label", { hasText: "PNG, JPEG, or PDF" }).click();
+  await opened;
+  const cdp = await page.context().newCDPSession(page);
+  const { root } = await cdp.send("DOM.getDocument");
+  const { nodeId } = await cdp.send("DOM.querySelector", { nodeId: root.nodeId, selector: 'input[type="file"]' });
+  await cdp.send("DOM.setFileInputFiles", { nodeId, files: [path] });
+}
+
+test("a file picked before opening the sample can be picked again, and waits for Analyze", async ({ page }, testInfo) => {
+  const calls = mockApi(page, "analyze", { json: ANALYZE_OK });
+  const path = testInfo.outputPath("bill.png");
+  await writeFile(path, BILL.buffer);
+  await page.goto("/analyze");
+  await pickFile(page, path);
+  await expect(page.getByText("Selected: bill.png")).toBeVisible();
+  await page.getByRole("button", { name: "See a sample analysis" }).click();
+  await expect(page.getByText(/Selected:/)).toHaveCount(0);
+
+  await pickFile(page, path);
+  await expect(page.getByText("Selected: bill.png")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Sample results" })).toHaveCount(0);
+  await page.waitForTimeout(300); // long enough for an unwanted upload to start
+  expect(calls).toHaveLength(0);
+
+  // With results showing, picking it once more keeps them.
+  await page.getByRole("button", { name: "Analyze bill" }).click();
+  await expect(page.getByRole("heading", { name: "Your results" })).toBeVisible();
+  await pickFile(page, path);
+  await page.waitForTimeout(300);
+  await expect(page.getByRole("heading", { name: "Your results" })).toBeVisible();
+  expect(calls).toHaveLength(1);
+});
+
+test("a refused file leaves a 'no billing lines' result and its file alone", async ({ page }) => {
+  mockApi(page, "analyze", { json: result([]) });
+  await upload(page);
+  await page.getByRole("button", { name: "Analyze bill" }).click();
+  const empty = page.getByRole("heading", { name: "No billing lines found" });
+  await expect(empty).toBeVisible();
+  for (const [file, error] of [
+    [NOTES, "notes.txt: That file type isn't supported"],
+    [HUGE, "huge.png: That file is too large to upload"],
+  ]) {
+    await page.locator('input[type="file"]').setInputFiles(file);
+    await expect(page.getByRole("alert")).toContainText(error);
+    await expect(empty).toBeVisible();
+    await expect(page.getByText("Selected: bill.png")).toBeVisible();
+  }
+});
+
+test("editing after a failed code check clears its error, but not one about a file", async ({ page }) => {
+  mockApi(page, "lookup", { status: 500, json: { detail: "The check failed." } });
+  await page.goto("/analyze");
+  await page.getByRole("button", { name: "Type the codes in yourself" }).click();
+  await page.getByLabel("Code").fill("99213");
+  const amount = page.getByLabel("Amount charged");
+  await amount.fill("250");
+  const check = page.getByRole("button", { name: "Check these codes" });
+  const failed = page.getByText("The check failed.");
+  await check.click();
+  await expect(failed).toBeVisible();
+  await amount.focus();
+  await page.keyboard.press("End");
+  await page.keyboard.type("0");
+  await expect(failed).toHaveCount(0);
+  await expect(amount).toHaveValue("2500");
+  await expect(amount).toBeFocused();
+
+  await check.click();
+  await expect(failed).toBeVisible();
+  await page.getByRole("button", { name: "Add another line" }).click();
+  await expect(failed).toHaveCount(0);
+
+  await page.locator('input[type="file"]').setInputFiles(NOTES);
+  await amount.first().fill("300");
+  await expect(page.getByRole("alert")).toContainText("That file type isn't supported");
+});
+
+test("the same error twice in a row is put on the page again, so it's announced, without moving it", async ({ page }) => {
+  await page.goto("/analyze");
+  await dropFile(page, NOTES);
+  const alert = page.getByRole("alert");
+  await expect(alert).toContainText("That file type isn't supported");
+  // Screen readers announce what's added to an alert, so count that.
+  await alert.evaluate((el) => {
+    window.added = 0;
+    new MutationObserver((changes) => changes.forEach((c) => (window.added += c.addedNodes.length))).observe(el, { childList: true });
+  });
+  const added = () => page.evaluate(() => window.added);
+  const position = () => page.evaluate(() => [window.scrollY, document.querySelector('[role="alert"]').getBoundingClientRect().top]);
+  const before = await position();
+  await dropFile(page, NOTES);
+  await expect.poll(added).toBe(1);
+  await expect(alert.locator("p")).toHaveCount(1);
+  expect(await position()).toEqual(before);
+
+  const analyze = page.getByRole("button", { name: "Analyze bill" });
+  await analyze.focus();
+  await page.keyboard.press("Enter");
+  await expect.poll(added).toBe(2);
+  await expect(analyze).toBeFocused();
+});
+
+test("choosing a file with a very long name again doesn't widen a phone page", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  mockApi(page, "analyze", { json: ANALYZE_OK });
+  await page.goto("/analyze");
+  const long = { ...SAME, name: `${"x".repeat(180)}.png` };
+  await dropFile(page, long);
+  await page.getByRole("button", { name: "Analyze bill" }).click();
+  await expect(page.getByRole("heading", { name: "Your results" })).toBeVisible();
+  await dropFile(page, long);
+  await expect(page.getByText(/is already open, so nothing was cleared/)).toBeVisible();
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  expect(overflow).toBeLessThanOrEqual(0);
+});
