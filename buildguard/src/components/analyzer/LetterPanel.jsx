@@ -209,20 +209,22 @@ export default function LetterPanel({
         )}
       </div>
 
+      {/* Always rendered, so a letter that's already out of date when it arrives is announced as such. */}
+      <div role="status" className={`print:hidden ${letter != null ? "mt-6" : ""}`}>
+        {outdated && (
+          <Callout tone="warn" title="This letter is out of date" className="mb-4 max-w-2xl">
+            {outdated === "details"
+              ? "You changed your details after it was drafted, so it may still show the earlier ones. "
+              : "You changed the units after it was drafted, so its figures no longer match your results. "}
+            {canGenerate
+              ? "Draft it again below, or correct it yourself before sending."
+              : "With those units, no charge is 2× or more any longer, so there may be nothing to send."}
+          </Callout>
+        )}
+      </div>
+
       {letter != null && (
-        <div className="mt-6 print:mt-0">
-          <div role="status" className="print:hidden">
-            {outdated && (
-              <Callout tone="warn" title="This letter is out of date" className="mb-4 max-w-2xl">
-                {outdated === "details"
-                  ? "You changed your details after it was drafted, so it may still show the earlier ones. "
-                  : "You changed the units after it was drafted, so its figures no longer match your results. "}
-                {canGenerate
-                  ? "Draft it again below, or correct it yourself before sending."
-                  : "With those units, no charge is 2× or more any longer, so there may be nothing to send."}
-              </Callout>
-            )}
-          </div>
+        <div>
           <p className="mb-3 text-xs text-muted print:hidden">
             You can edit the letter in the box below. Copy, download, and print use your edited version.
             {/\[[^\]]+\]/.test(letter) && " Before sending, replace anything in [square brackets] with your details."}{" "}
@@ -236,7 +238,7 @@ export default function LetterPanel({
             <Button type="button" variant="secondary" onClick={() => window.print()}>Print</Button>
             <span
               aria-live="polite"
-              className={`text-sm empty:hidden ${copyMsg.startsWith("Copied") ? "text-ok" : "text-warn"}`}
+              className={`text-sm empty:sr-only ${copyMsg.startsWith("Copied") ? "text-ok" : "text-warn"}`}
             >
               {copyMsg}
             </span>
