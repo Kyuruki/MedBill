@@ -48,7 +48,7 @@ function Input({ id, label, value, onChange, error, inputMode, className = "", p
 
 // Fallback for bills that won't OCR: the patient types each line's code, amount and
 // units. Only these three values are sent, and the server looks the rates up itself.
-// `onEdit` runs on every change, so a check of the old values can be dropped.
+// `onEdit` runs on every change, so a check of the old values, or its error, can be dropped.
 export default function ManualEntry({ onSubmit, onEdit, submitting }) {
   const baseId = useId();
   const [rows, setRows] = useState(() => [blankRow()]);

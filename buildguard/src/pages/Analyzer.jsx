@@ -94,14 +94,20 @@ async function readError(response, fallback) {
   return userError(wait ? `${message} You can try again in ${wait}. (Limits are per network, so others on your Wi-Fi count too.)` : message);
 }
 
+// Browsers hide a file's path, so this is the closest to knowing it's the same one. Saving a file
+// again changes its time, so an edited bill counts as different.
+const sameFile = (a, b) =>
+  Boolean(a && b) && a.name === b.name && a.type === b.type && a.size === b.size && a.lastModified === b.lastModified;
+
 const LINK = "font-medium text-brand-700 underline underline-offset-2 hover:text-brand-900";
 
 export default function Analyzer() {
   const [file, setFile] = useState(null);
   const [analyzing, setAnalyzing] = useState(false);
   const [slow, setSlow] = useState(false);
-  const [analyzeError, setAnalyzeError] = useState(null);
+  const [analyzeError, setAnalyzeError] = useState(null); // { text, fromLookup, id }, set through showError
   const [result, setResult] = useState(null);
+  const [sameAgain, setSameAgain] = useState(false); // the file these results came from was chosen again
   // Where the current result came from: "scan" (upload), "manual" (typed in) or "sample".
   const [source, setSource] = useState(null);
   const sample = source === "sample";
@@ -185,6 +191,7 @@ export default function Analyzer() {
     setAnalyzing(false);
     setLookingUp(false);
     setResult(null);
+    setSameAgain(false);
     setUnitEdits({});
     setSource(null);
     setLetter(null);
@@ -196,23 +203,34 @@ export default function Analyzer() {
     setDetails(EMPTY_DETAILS);
   }
 
+  // A new id each time puts the message on the page afresh, so a repeat of it is announced too.
+  function showError(text, fromLookup = false) {
+    setAnalyzeError((last) => ({ text, fromLookup, id: (last?.id ?? 0) + 1 }));
+  }
+
   function handleFile(next) {
     let problem = null;
     if (next && !ACCEPTED_TYPES.includes(next.type)) problem = WRONG_TYPE_MESSAGE;
     else if (next && next.size > MAX_UPLOAD_BYTES) problem = TOO_LARGE_MESSAGE;
     // A refused file changes nothing already here, so name it: the error isn't about the file on screen.
-    if (problem && (working || lineItems.length)) {
+    if (problem && (working || result)) {
       retryRef.current = false;
-      setAnalyzeError(`${next.name}: ${problem}`);
+      showError(`${next.name}: ${problem}`);
       return;
     }
-    setAnalyzeError(problem);
+    if (problem) showError(problem);
+    else setAnalyzeError(null);
     // "Try another file" means analyze it: don't make them find the button again.
     const retrying = retryRef.current;
     retryRef.current = false;
     if (retrying && next && !problem) {
       setFile(next);
       analyzeFile(next);
+      return;
+    }
+    // The same bill again: its results, units and letter (or the reading of it) still stand.
+    if (sameFile(next, file) && (analyzing || result)) {
+      setSameAgain(!analyzing);
       return;
     }
     setFile(next);
@@ -235,11 +253,11 @@ export default function Analyzer() {
 
   async function analyzeFile(file) {
     if (file && !ACCEPTED_TYPES.includes(file.type)) {
-      setAnalyzeError(WRONG_TYPE_MESSAGE);
+      showError(WRONG_TYPE_MESSAGE);
       return;
     }
     if (file && file.size > MAX_UPLOAD_BYTES) {
-      setAnalyzeError(TOO_LARGE_MESSAGE);
+      showError(TOO_LARGE_MESSAGE);
       return;
     }
     if (!file) return;
@@ -257,7 +275,7 @@ export default function Analyzer() {
       setResult(data);
       setSource("scan");
     } catch (err) {
-      if (request === resultRequest.current) setAnalyzeError(errorText(err, "We couldn't analyze this bill. Please try again."));
+      if (request === resultRequest.current) showError(errorText(err, "We couldn't analyze this bill. Please try again."));
     } finally {
       if (request === resultRequest.current) setAnalyzing(false);
     }
@@ -280,6 +298,12 @@ export default function Analyzer() {
     });
   }
 
+  // The check being made, or the error from the last one, is about the values before this edit.
+  function handleManualEdit() {
+    if (lookingUp) clearResults();
+    if (analyzeError?.fromLookup) setAnalyzeError(null);
+  }
+
   async function handleLookup(items) {
     setAnalyzeError(null);
     setFile(null);
@@ -298,7 +322,7 @@ export default function Analyzer() {
       setResult(data);
       setSource("manual");
     } catch (err) {
-      if (request === resultRequest.current) setAnalyzeError(errorText(err, "We couldn't check those codes. Please try again."));
+      if (request === resultRequest.current) showError(errorText(err, "We couldn't check those codes. Please try again."), true);
     } finally {
       if (request === resultRequest.current) setLookingUp(false);
     }
@@ -351,6 +375,7 @@ export default function Analyzer() {
   } else if (result && !sample) {
     status = `Analysis complete: ${summary.total} line item${summary.total === 1 ? "" : "s"}, ${summary.verifiedCount} checked against CMS rates.`;
   }
+  if (sameAgain && file) status = `${file.name} is already open, so nothing was cleared. ${status}`;
 
   return (
     <Container as="section" className="py-12 sm:py-16 print:py-0">
@@ -402,7 +427,7 @@ export default function Analyzer() {
           )}
 
           <div id="manual-entry" className="mt-4 empty:hidden">
-            {manualOpen && <ManualEntry onSubmit={handleLookup} onEdit={() => lookingUp && clearResults()} submitting={lookingUp} />}
+            {manualOpen && <ManualEntry onSubmit={handleLookup} onEdit={handleManualEdit} submitting={lookingUp} />}
           </div>
 
           {/* Live regions stay rendered (empty:mt-0, not display:none) so screen
@@ -410,7 +435,7 @@ export default function Analyzer() {
           <div
             ref={statusRef}
             aria-live="polite"
-            className={`mt-3 text-sm empty:mt-0 ${working ? "flex items-center gap-3 rounded-lg border border-brand-100 bg-brand-50 px-4 py-3 font-medium text-ink" : "text-ink-soft"}`}
+            className={`mt-3 text-sm break-words empty:mt-0 ${working ? "flex items-center gap-3 rounded-lg border border-brand-100 bg-brand-50 px-4 py-3 font-medium text-ink" : "text-ink-soft"}`}
           >
             {working && (
               <span aria-hidden="true" className="h-4 w-4 shrink-0 animate-spin rounded-full border-2 border-brand-200 border-t-brand-600" />
@@ -418,7 +443,7 @@ export default function Analyzer() {
             {status}
           </div>
           <div aria-live="assertive" role="alert" className="mt-3 empty:mt-0">
-            {analyzeError && <p className="text-sm font-medium break-words text-flag">{analyzeError}</p>}
+            {analyzeError && <p key={analyzeError.id} className="text-sm font-medium break-words text-flag">{analyzeError.text}</p>}
           </div>
         </div>
       </div>

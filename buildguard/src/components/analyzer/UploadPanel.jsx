@@ -31,7 +31,12 @@ export default function UploadPanel({ ref, file, onChoose, onFile, onAnalyze, an
         accept={ACCEPT}
         aria-describedby={hintId}
         className="sr-only"
-        onClick={onChoose}
+        onClick={(e) => {
+          // The browser reports no change if the input already holds the file picked, even after
+          // the page has moved on to something else. Emptying it doesn't touch the selected file.
+          e.target.value = "";
+          onChoose();
+        }}
         onChange={(e) => onFile(e.target.files?.[0] ?? null)}
       />
 
