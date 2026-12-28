@@ -6,7 +6,8 @@ const ACCEPT = "image/png,image/jpeg,application/pdf,.png,.jpg,.jpeg,.pdf";
 // Accessible upload: a real <input type="file"> with a <label> dropzone. Keyboard
 // and screen-reader users operate the input directly; pointer users can also drag.
 // `ref` (a plain prop in React 19) reaches the input, so "Try another file" can reopen the picker.
-export default function UploadPanel({ ref, file, onFile, onAnalyze, analyzing }) {
+// `onChoose` runs whenever the picker opens or a file is dropped, before any `onFile`.
+export default function UploadPanel({ ref, file, onChoose, onFile, onAnalyze, analyzing }) {
   const inputId = useId();
   const hintId = useId();
   const [dragging, setDragging] = useState(false);
@@ -15,7 +16,9 @@ export default function UploadPanel({ ref, file, onFile, onAnalyze, analyzing })
     e.preventDefault();
     setDragging(false);
     const dropped = e.dataTransfer.files?.[0];
-    if (dropped) onFile(dropped);
+    if (!dropped) return;
+    onChoose();
+    onFile(dropped);
   }
 
   return (
@@ -28,6 +31,7 @@ export default function UploadPanel({ ref, file, onFile, onAnalyze, analyzing })
         accept={ACCEPT}
         aria-describedby={hintId}
         className="sr-only"
+        onClick={onChoose}
         onChange={(e) => onFile(e.target.files?.[0] ?? null)}
       />
 
@@ -67,7 +71,7 @@ export default function UploadPanel({ ref, file, onFile, onAnalyze, analyzing })
           {analyzing ? "Analyzing…" : "Analyze bill"}
         </Button>
         {file && (
-          <p className="text-sm text-ink-soft">
+          <p className="min-w-0 text-sm break-words text-ink-soft">
             <span className="text-muted">Selected:</span>{" "}
             <span className="font-medium text-ink">{file.name}</span>
           </p>

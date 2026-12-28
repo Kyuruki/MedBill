@@ -48,12 +48,14 @@ function Input({ id, label, value, onChange, error, inputMode, className = "", p
 
 // Fallback for bills that won't OCR: the patient types each line's code, amount and
 // units. Only these three values are sent, and the server looks the rates up itself.
-export default function ManualEntry({ onSubmit, submitting }) {
+// `onEdit` runs on every change, so a check of the old values can be dropped.
+export default function ManualEntry({ onSubmit, onEdit, submitting }) {
   const baseId = useId();
   const [rows, setRows] = useState(() => [blankRow()]);
   const [errors, setErrors] = useState({});
 
   function update(id, field, value) {
+    onEdit();
     setRows((rs) => rs.map((r) => (r.id === id ? { ...r, [field]: value } : r)));
     // Clear a field's error as soon as it's edited.
     setErrors((es) => (es[id]?.[field] ? { ...es, [id]: { ...es[id], [field]: undefined } } : es));
@@ -61,6 +63,7 @@ export default function ManualEntry({ onSubmit, submitting }) {
 
   function submit(e) {
     e.preventDefault();
+    if (submitting) return; // the button is only aria-disabled then, because disabling it drops its focus
     const found = {};
     for (const r of rows) {
       const rowErrors = validate(r);
@@ -119,7 +122,10 @@ export default function ManualEntry({ onSubmit, submitting }) {
             {rows.length > 1 && (
               <button
                 type="button"
-                onClick={() => setRows((rs) => rs.filter((x) => x.id !== r.id))}
+                onClick={() => {
+                  onEdit();
+                  setRows((rs) => rs.filter((x) => x.id !== r.id));
+                }}
                 className="mt-6 rounded-lg px-2 py-2 text-sm font-medium text-brand-700 hover:bg-brand-50"
                 aria-label={`Remove line ${i + 1}`}
               >
@@ -136,6 +142,7 @@ export default function ManualEntry({ onSubmit, submitting }) {
           variant="secondary"
           disabled={rows.length >= MAX_ROWS}
           onClick={() => {
+            onEdit();
             const row = blankRow();
             setRows((rs) => [...rs, row]);
             // Focus the new line's code once it renders.
@@ -144,7 +151,7 @@ export default function ManualEntry({ onSubmit, submitting }) {
         >
           Add another line
         </Button>
-        <Button type="submit" disabled={submitting} aria-busy={submitting}>
+        <Button type="submit" aria-disabled={submitting} aria-busy={submitting}>
           {submitting ? "Checking…" : "Check these codes"}
         </Button>
       </div>

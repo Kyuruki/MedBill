@@ -115,6 +115,8 @@ export default function Analyzer() {
   const [letterError, setLetterError] = useState(null);
   const [letter, setLetter] = useState(null);
   const [letterBasis, setLetterBasis] = useState(null); // the latest draft: its text, and the lines and details it came from
+  // Goes up whenever the results are cleared, so a late reply never shows under another file or sample.
+  const resultRequest = useRef(0);
   const letterRequest = useRef(0); // goes up with each draft or new bill, so a late reply is dropped
 
   // The backend sleeps when idle and takes up to 2 minutes to start, so wake it while the
@@ -179,6 +181,9 @@ export default function Analyzer() {
   }, [working]);
 
   function clearResults() {
+    resultRequest.current += 1;
+    setAnalyzing(false);
+    setLookingUp(false);
     setResult(null);
     setUnitEdits({});
     setSource(null);
@@ -195,6 +200,12 @@ export default function Analyzer() {
     let problem = null;
     if (next && !ACCEPTED_TYPES.includes(next.type)) problem = WRONG_TYPE_MESSAGE;
     else if (next && next.size > MAX_UPLOAD_BYTES) problem = TOO_LARGE_MESSAGE;
+    // A refused file changes nothing already here, so name it: the error isn't about the file on screen.
+    if (problem && (working || lineItems.length)) {
+      retryRef.current = false;
+      setAnalyzeError(`${next.name}: ${problem}`);
+      return;
+    }
     setAnalyzeError(problem);
     // "Try another file" means analyze it: don't make them find the button again.
     const retrying = retryRef.current;
@@ -206,7 +217,8 @@ export default function Analyzer() {
     }
     setFile(next);
     // Results belong to the file they came from; don't leave them under a new name.
-    if (next) clearResults();
+    // With no file, only stop waiting for the one being read: finished work stays.
+    if (next || analyzing) clearResults();
   }
 
   function showSample() {
@@ -231,20 +243,23 @@ export default function Analyzer() {
       return;
     }
     if (!file) return;
-    setAnalyzing(true);
     setAnalyzeError(null);
     clearResults();
+    setAnalyzing(true);
+    const request = resultRequest.current;
     try {
       const formData = new FormData();
       formData.append("file", file);
       const response = await fetch("/api/analyze", { method: "POST", body: formData });
       if (!response.ok) throw await readError(response, "We couldn't analyze this bill. Please try again.");
-      setResult(await response.json());
+      const data = await response.json();
+      if (request !== resultRequest.current) return;
+      setResult(data);
       setSource("scan");
     } catch (err) {
-      setAnalyzeError(errorText(err, "We couldn't analyze this bill. Please try again."));
+      if (request === resultRequest.current) setAnalyzeError(errorText(err, "We couldn't analyze this bill. Please try again."));
     } finally {
-      setAnalyzing(false);
+      if (request === resultRequest.current) setAnalyzing(false);
     }
   }
 
@@ -266,10 +281,11 @@ export default function Analyzer() {
   }
 
   async function handleLookup(items) {
-    setLookingUp(true);
     setAnalyzeError(null);
     setFile(null);
     clearResults();
+    setLookingUp(true);
+    const request = resultRequest.current;
     try {
       const response = await fetch("/api/lookup", {
         method: "POST",
@@ -277,12 +293,14 @@ export default function Analyzer() {
         body: JSON.stringify({ line_items: items }),
       });
       if (!response.ok) throw await readError(response, "We couldn't check those codes. Please try again.");
-      setResult(await response.json());
+      const data = await response.json();
+      if (request !== resultRequest.current) return;
+      setResult(data);
       setSource("manual");
     } catch (err) {
-      setAnalyzeError(errorText(err, "We couldn't check those codes. Please try again."));
+      if (request === resultRequest.current) setAnalyzeError(errorText(err, "We couldn't check those codes. Please try again."));
     } finally {
-      setLookingUp(false);
+      if (request === resultRequest.current) setLookingUp(false);
     }
   }
 
@@ -351,7 +369,14 @@ export default function Analyzer() {
         </Callout>
 
         <div className="mt-8 max-w-2xl">
-          <UploadPanel ref={inputRef} file={file} onFile={handleFile} onAnalyze={handleAnalyze} analyzing={analyzing} />
+          <UploadPanel
+            ref={inputRef}
+            file={file}
+            onChoose={() => (retryRef.current = false)}
+            onFile={handleFile}
+            onAnalyze={handleAnalyze}
+            analyzing={analyzing}
+          />
 
           {!analyzing && (
             <ul className="mt-3 space-y-1 text-sm text-ink-soft">
@@ -377,7 +402,7 @@ export default function Analyzer() {
           )}
 
           <div id="manual-entry" className="mt-4 empty:hidden">
-            {manualOpen && <ManualEntry onSubmit={handleLookup} submitting={lookingUp} />}
+            {manualOpen && <ManualEntry onSubmit={handleLookup} onEdit={() => lookingUp && clearResults()} submitting={lookingUp} />}
           </div>
 
           {/* Live regions stay rendered (empty:mt-0, not display:none) so screen
@@ -393,7 +418,7 @@ export default function Analyzer() {
             {status}
           </div>
           <div aria-live="assertive" role="alert" className="mt-3 empty:mt-0">
-            {analyzeError && <p className="text-sm font-medium text-flag">{analyzeError}</p>}
+            {analyzeError && <p className="text-sm font-medium break-words text-flag">{analyzeError}</p>}
           </div>
         </div>
       </div>
@@ -441,8 +466,10 @@ export default function Analyzer() {
                 lineItems={lineItems}
                 summary={summary}
                 onRetry={() => {
-                  retryRef.current = true;
+                  // Opening the picker clears this (onChoose), so set it after: if this picker is
+                  // cancelled, the next file chosen must wait for Analyze.
                   inputRef.current?.click();
+                  retryRef.current = true;
                 }}
                 onManual={openManual}
                 onUnits={sample ? undefined : (i, units) => setUnitEdits((u) => ({ ...u, [i]: units }))}

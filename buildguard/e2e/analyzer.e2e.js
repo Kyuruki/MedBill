@@ -896,3 +896,258 @@ test("opening the analyzer wakes the server once and sends nothing", async ({ pa
   await page.getByRole("button", { name: "See a sample analysis" }).click();
   expect(calls).toHaveLength(1);
 });
+
+// Holds each analysis until the test answers it, so it can pick another file while one is running.
+async function heldAnalyses(page) {
+  const held = [];
+  await page.route("**/api/analyze", (r) => void held.push(r));
+  return held;
+}
+
+test("results for one bill never appear under another file picked while it was being read", async ({ page }) => {
+  const held = await heldAnalyses(page);
+  await upload(page);
+  const analyze = page.getByRole("button", { name: "Analyze bill" });
+  await analyze.click();
+  await expect.poll(() => held.length).toBe(1);
+
+  // Wrong bill: pick the right one without waiting. It can be analyzed straight away.
+  await page.locator('input[type="file"]').setInputFiles({ ...BILL, name: "right-bill.png" });
+  await expect(page.getByText("right-bill.png")).toBeVisible();
+  await expect(analyze).toBeEnabled();
+  await expect(page.getByText("Analyzing your bill…")).toHaveCount(0);
+
+  await analyze.focus();
+  await page.keyboard.press("Enter");
+  await expect.poll(() => held.length).toBe(2);
+  const arrived = page.waitForResponse("**/api/analyze");
+  await held[0].fulfill({ json: ANALYZE_OK });
+  await (await arrived).finished();
+  await page.waitForTimeout(300); // long enough for the late reply to show
+  await expect(page.getByRole("heading", { name: "Your results" })).toHaveCount(0);
+  await expect(page.getByText("Analyzing your bill…")).toBeVisible(); // still reading the right one
+
+  await held[1].fulfill({ json: result([line("85025", 12, 7.77)], "right") });
+  await expect(page.getByRole("heading", { name: "Your results" })).toBeFocused();
+  await expect(page.getByText("Analysis complete: 1 line item, 1 checked against CMS rates.")).toBeVisible();
+});
+
+test("a late error for one bill isn't shown against another file", async ({ page }) => {
+  const held = await heldAnalyses(page);
+  await upload(page);
+  await page.getByRole("button", { name: "Analyze bill" }).click();
+  await expect.poll(() => held.length).toBe(1);
+  await page.locator('input[type="file"]').setInputFiles({ ...BILL, name: "right-bill.png" });
+  const arrived = page.waitForResponse("**/api/analyze");
+  await held[0].fulfill({ status: 400, json: { detail: "PDF has too many pages. Maximum is 30." } });
+  await (await arrived).finished();
+  await page.waitForTimeout(300);
+  await expect(page.getByText("right-bill.png")).toBeVisible();
+  await expect(page.getByText(/too many pages/)).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Analyze bill" })).toBeEnabled();
+});
+
+test("a late reply for typed-in codes doesn't replace what the person opened since", async ({ page }) => {
+  let answer;
+  await page.route("**/api/lookup", (r) => void (answer = () => r.fulfill({ json: result([line("99213", 250, 91)]) })));
+  await page.goto("/analyze");
+  await page.getByRole("button", { name: "Type the codes in yourself" }).click();
+  await page.getByLabel("Code").fill("99213");
+  await page.getByLabel("Amount charged").fill("250");
+  await page.getByRole("button", { name: "Check these codes" }).click();
+  await expect.poll(() => Boolean(answer)).toBe(true);
+  await page.getByRole("button", { name: "See a sample analysis" }).click();
+  const arrived = page.waitForResponse("**/api/lookup");
+  await answer();
+  await (await arrived).finished();
+  await page.waitForTimeout(300);
+  await expect(page.getByRole("heading", { name: "Sample results" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Check these codes" })).toBeEnabled();
+});
+
+// Holds each lookup, like heldAnalyses, with one typed-in line already sent.
+async function heldLookup(page) {
+  const held = [];
+  await page.route("**/api/lookup", (r) => void held.push(r));
+  await page.goto("/analyze");
+  await page.getByRole("button", { name: "Type the codes in yourself" }).click();
+  await page.getByLabel("Code").fill("99213");
+  await page.getByLabel("Amount charged").fill("250");
+  await page.getByRole("button", { name: "Check these codes" }).click();
+  await expect.poll(() => held.length).toBe(1);
+  return held;
+}
+
+for (const [kind, reply] of [
+  ["results", { json: result([line("99213", 250, 91)], "old") }],
+  ["errors", { status: 500, json: { detail: "The old check failed." } }],
+]) {
+  test(`editing typed-in codes while they're checked drops the ${kind} for the old ones`, async ({ page }) => {
+    const held = await heldLookup(page);
+    const amount = page.getByLabel("Amount charged");
+    await amount.focus();
+    await page.keyboard.press("End");
+    await page.keyboard.type("0.50");
+    await expect(amount).toHaveValue("2500.50");
+    await expect(amount).toBeFocused();
+    await expect(page.getByText("Checking your codes…")).toHaveCount(0);
+
+    const arrived = page.waitForResponse("**/api/lookup");
+    await held[0].fulfill(reply);
+    await (await arrived).finished();
+    await page.waitForTimeout(300); // long enough for the late reply to show
+    await expect(page.getByRole("heading", { name: "Your results" })).toHaveCount(0);
+    await expect(page.getByText("The old check failed.")).toHaveCount(0);
+    await expect(amount).toHaveValue("2500.50");
+    await expect(amount).toBeFocused();
+
+    await page.keyboard.press("Enter");
+    await expect.poll(() => held.length).toBe(2);
+    expect(held[1].request().postDataJSON().line_items).toEqual([{ code: "99213", charged: 2500.5, units: 1 }]);
+    await held[1].fulfill({ json: result([line("99213", 2500.5, 91)], "new") });
+    await expect(page.getByRole("heading", { name: "Your results" })).toBeFocused();
+    await expect(page.locator("dl").first()).toContainText("$2,500.50");
+  });
+}
+
+test("adding or removing a line while codes are checked drops that check too", async ({ page }) => {
+  const held = await heldLookup(page);
+  const checking = page.getByText("Checking your codes…");
+  await expect(checking).toBeVisible();
+  await page.getByRole("button", { name: "Add another line" }).click();
+  await expect(checking).toHaveCount(0);
+  await expect(page.getByLabel("Code (line 2)")).toBeFocused();
+  await page.getByLabel("Code (line 2)").fill("85025");
+  await page.getByLabel("Amount charged").nth(1).fill("12");
+  await page.getByRole("button", { name: "Check these codes" }).click();
+  await expect.poll(() => held.length).toBe(2);
+  await expect(checking).toBeVisible();
+  await page.getByRole("button", { name: "Remove line 2" }).click();
+  await expect(checking).toHaveCount(0);
+  await expect(page.getByLabel("Code")).toHaveValue("99213");
+});
+
+test("a failed code check leaves keyboard focus on its button, and Enter retries", async ({ page }) => {
+  const held = await heldLookup(page);
+  await expect(page.getByRole("button", { name: "Checking…" })).toBeDisabled();
+  await page.keyboard.press("Enter"); // already checking: must not send another
+  await held[0].fulfill({ status: 500, json: { detail: "The check failed." } });
+  await expect(page.getByText("The check failed.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Check these codes" })).toBeFocused();
+  expect(held).toHaveLength(1);
+  await page.keyboard.press("Enter");
+  await expect.poll(() => held.length).toBe(2);
+});
+
+test("clearing the chosen file while it's being read drops its results", async ({ page }) => {
+  const held = await heldAnalyses(page);
+  await upload(page);
+  await page.getByRole("button", { name: "Analyze bill" }).click();
+  await expect.poll(() => held.length).toBe(1);
+  await page.locator('input[type="file"]').setInputFiles([]); // what some browsers do when the picker is cancelled
+  await expect(page.getByText(/Selected:/)).toHaveCount(0);
+  await expect(page.getByText("Analyzing your bill…")).toHaveCount(0);
+  const arrived = page.waitForResponse("**/api/analyze");
+  await held[0].fulfill({ json: ANALYZE_OK });
+  await (await arrived).finished();
+  await page.waitForTimeout(300);
+  await expect(page.getByRole("heading", { name: "Your results" })).toHaveCount(0);
+});
+
+const NOTES = { name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("hello") };
+const HUGE = { name: "huge.png", mimeType: "image/png", buffer: Buffer.alloc(4 * 1024 * 1024 + 1) };
+
+// Drops a small made-up file on the upload box.
+async function dropFile(page, { name, mimeType }) {
+  const dataTransfer = await page.evaluateHandle(([n, type]) => {
+    const dt = new DataTransfer();
+    dt.items.add(new File(["made up"], n, { type }));
+    return dt;
+  }, [name, mimeType]);
+  await page.locator("label", { hasText: "PNG, JPEG, or PDF" }).dispatchEvent("drop", { dataTransfer });
+}
+
+test("a refused file shows its error and leaves the results, units and edited letter alone", async ({ page }) => {
+  mockApi(page, "analyze", { json: ANALYZE_OK });
+  mockApi(page, "generate-letter", { json: { status: "ok", letter: "Dear Billing Office," } });
+  await upload(page);
+  await page.getByRole("button", { name: "Analyze bill" }).click();
+  const units = page.getByRole("region", { name: /Line items compared/ }).getByLabel("Units for 70450");
+  await units.fill("3");
+  await page.getByLabel("Your name").fill("Made-up Name");
+  await draftLetter(page);
+  const letter = page.getByLabel("Generated dispute letter");
+  await letter.fill("My edited letter.");
+
+  const picker = page.locator('input[type="file"]');
+  for (const [refuse, error] of [
+    [() => picker.setInputFiles(NOTES), "notes.txt: That file type isn't supported"],
+    [() => picker.setInputFiles(HUGE), "huge.png: That file is too large to upload"],
+    [() => dropFile(page, NOTES), "notes.txt: That file type isn't supported"],
+  ]) {
+    await refuse();
+    await expect(page.getByRole("alert").filter({ hasText: error })).toBeVisible();
+    await expect(page.getByText("Selected: bill.png")).toBeVisible(); // still the file the results came from
+    await expect(units).toHaveValue("3");
+    await expect(page.getByLabel("Your name")).toHaveValue("Made-up Name");
+    await expect(letter).toHaveValue("My edited letter.");
+  }
+});
+
+test("a refused file doesn't interrupt the bill being read", async ({ page }) => {
+  const held = await heldAnalyses(page);
+  await upload(page);
+  await page.getByRole("button", { name: "Analyze bill" }).click();
+  await expect.poll(() => held.length).toBe(1);
+  await page.locator('input[type="file"]').setInputFiles(NOTES);
+  await expect(page.getByRole("alert")).toContainText("notes.txt: That file type isn't supported");
+  await expect(page.getByText("Selected: bill.png")).toBeVisible();
+  await expect(page.getByText("Analyzing your bill…")).toBeVisible();
+  await held[0].fulfill({ json: ANALYZE_OK });
+  await expect(page.getByRole("heading", { name: "Your results" })).toBeVisible();
+  await expect(page.getByText("Selected: bill.png")).toBeVisible();
+});
+
+test("a refused file isn't shown as selected above sample results", async ({ page }) => {
+  await page.goto("/analyze");
+  await page.getByRole("button", { name: "See a sample analysis" }).click();
+  await page.locator('input[type="file"]').setInputFiles(NOTES);
+  await expect(page.getByText("notes.txt: That file type isn't supported")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Sample results" })).toBeVisible();
+  await expect(page.getByText(/Selected:/)).toHaveCount(0);
+});
+
+for (const how of ["picked", "dropped"]) {
+  test(`after cancelling "Try another file", a file ${how} later waits for Analyze`, async ({ page }) => {
+    const calls = mockApi(page, "analyze", { json: result([]) });
+    await upload(page);
+    await page.getByRole("button", { name: "Analyze bill" }).click();
+    let chooser = page.waitForEvent("filechooser");
+    await page.getByRole("button", { name: "Try another file" }).click();
+    await chooser; // closed without choosing anything
+
+    const later = { ...BILL, name: "later.png" };
+    if (how === "picked") {
+      chooser = page.waitForEvent("filechooser");
+      await page.getByText("Choose a different file").click();
+      await (await chooser).setFiles(later);
+    } else await dropFile(page, later);
+    await expect(page.getByText("Selected: later.png")).toBeVisible();
+    await page.waitForTimeout(300); // long enough for an unwanted upload to start
+    expect(calls).toHaveLength(1);
+    await page.getByRole("button", { name: "Analyze bill" }).click();
+    await expect.poll(() => calls.length).toBe(2);
+  });
+}
+
+for (const width of [390, 1280]) {
+  test(`a very long file name wraps instead of widening the page at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto("/analyze");
+    const name = `${"x".repeat(180)}.png`;
+    await page.locator('input[type="file"]').setInputFiles({ ...BILL, name });
+    await expect(page.getByText(name)).toBeVisible();
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    expect(overflow).toBeLessThanOrEqual(0);
+  });
+}
