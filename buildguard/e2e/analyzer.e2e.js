@@ -101,10 +101,12 @@ test("upload -> results -> dispute letter, end to end", async ({ page }) => {
 
 test("files over 4 MB are refused in the browser without an upload", async ({ page }) => {
   const calls = mockApi(page, "analyze", { json: ANALYZE_OK });
-  await upload(page, { name: "huge.png", mimeType: "image/png", buffer: Buffer.alloc(4 * 1024 * 1024 + 1) });
+  await page.goto("/analyze");
+  await page.locator('input[type="file"]').setInputFiles({ name: "huge.png", mimeType: "image/png", buffer: Buffer.alloc(4 * 1024 * 1024 + 1) });
 
   await expect(page.getByRole("alert")).toContainText("That file is too large to upload");
-  await page.getByRole("button", { name: "Analyze bill" }).click();
+  await expect(page.getByRole("button", { name: "Analyze bill" })).toBeDisabled();
+  await page.waitForTimeout(300); // long enough for an unwanted upload to start
   expect(calls).toHaveLength(0);
 });
 
@@ -690,9 +692,11 @@ test("an uploaded bill's letter waits until the units are confirmed as checked",
 
 test("files that aren't PNG, JPEG or PDF are refused before upload", async ({ page }) => {
   const calls = mockApi(page, "analyze", { json: ANALYZE_OK });
-  await upload(page, { name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("hello") });
+  await page.goto("/analyze");
+  await page.locator('input[type="file"]').setInputFiles({ name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("hello") });
   await expect(page.getByRole("alert")).toContainText("That file type isn't supported");
-  await page.getByRole("button", { name: "Analyze bill" }).click();
+  await expect(page.getByRole("button", { name: "Analyze bill" })).toBeDisabled();
+  await page.waitForTimeout(300); // long enough for an unwanted upload to start
   expect(calls).toHaveLength(0);
 });
 
@@ -1123,6 +1127,61 @@ test("a refused file doesn't interrupt the bill being read", async ({ page }) =>
   await expect(page.getByText("Selected: bill.png")).toBeVisible();
 });
 
+for (const [file, reason] of [[NOTES, "That file type isn't supported"], [HUGE, "That file is too large to upload"]]) {
+  for (const how of ["picked", "dropped"]) {
+    test(`on an empty page, ${file.name} ${how} is refused by name and not selected`, async ({ page }) => {
+      const calls = mockApi(page, "analyze", { json: ANALYZE_OK });
+      await page.goto("/analyze");
+      if (how === "picked") await page.locator('input[type="file"]').setInputFiles(file);
+      else await dropFile(page, { ...file, content: "x".repeat(file.buffer.length) });
+      await expect(page.getByRole("alert")).toContainText(`${file.name}: ${reason}`);
+      await expect(page.getByText(/Selected:/)).toHaveCount(0);
+      const analyze = page.getByRole("button", { name: "Analyze bill" });
+      await expect(analyze).toBeDisabled();
+      expect(calls).toHaveLength(0);
+
+      // A good file afterwards clears the refusal and can be analyzed.
+      await page.locator('input[type="file"]').setInputFiles(BILL);
+      await expect(page.getByText("Selected: bill.png")).toBeVisible();
+      await expect(page.getByRole("alert")).toBeEmpty();
+      await analyze.click();
+      await expect(page.getByRole("heading", { name: "Your results" })).toBeVisible();
+      expect(calls).toHaveLength(1);
+    });
+  }
+}
+
+test("a refused file doesn't replace a bill that's chosen but not analyzed yet", async ({ page }) => {
+  await upload(page);
+  await page.locator('input[type="file"]').setInputFiles(NOTES);
+  await expect(page.getByRole("alert")).toContainText("notes.txt: That file type isn't supported");
+  await expect(page.getByText("Selected: bill.png")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Analyze bill" })).toBeEnabled();
+});
+
+test("the status line shortens a very long file name", async ({ page }) => {
+  const long = { ...SAME, name: `March ${"scan ".repeat(45)}page 2.png` };
+  const short = "March scan scan scan s…scan page 2.png";
+  const status = page.locator('[aria-live="polite"]').first();
+  const lookups = await heldLookup(page);
+  await dropFile(page, long);
+  await expect(status).toHaveText(`Stopped checking your codes because you chose ${short}.`);
+  await lookups[0].abort();
+
+  const held = await heldAnalyses(page);
+  const analyze = page.getByRole("button", { name: "Analyze bill" });
+  await analyze.click();
+  await expect.poll(() => held.length).toBe(1);
+  await held[0].fulfill({ json: ANALYZE_OK });
+  await expect(page.getByRole("heading", { name: "Your results" })).toBeVisible();
+  await dropFile(page, long);
+  await expect(status).toContainText(`${short} is already open, so nothing was cleared.`);
+  await analyze.click();
+  await expect.poll(() => held.length).toBe(2);
+  await held[1].fulfill({ status: 500, json: { detail: "The analysis failed." } });
+  await expect(status).toHaveText(`Your earlier results for ${short} are still below.`);
+});
+
 test("a refused file isn't shown as selected above sample results", async ({ page }) => {
   await page.goto("/analyze");
   await page.getByRole("button", { name: "See a sample analysis" }).click();
@@ -1315,11 +1374,17 @@ test("the same error twice in a row is put on the page again, so it's announced,
   await expect(alert.locator("p")).toHaveCount(1);
   expect(await position()).toEqual(before);
 
+  // The same from the button: a bill whose analysis fails the same way twice.
+  mockApi(page, "analyze", { status: 500, json: { detail: "The analysis failed." } });
+  await dropFile(page, SAME);
   const analyze = page.getByRole("button", { name: "Analyze bill" });
   await analyze.focus();
-  await page.keyboard.press("Enter");
-  await expect.poll(added).toBe(2);
-  await expect(analyze).toBeFocused();
+  for (const times of [2, 3]) {
+    await page.keyboard.press("Enter");
+    await expect.poll(added).toBe(times);
+    await expect(alert).toHaveText("The analysis failed.");
+    await expect(analyze).toBeFocused();
+  }
 });
 
 test("choosing a file with a very long name again doesn't widen a phone page", async ({ page }) => {
@@ -1749,4 +1814,37 @@ test("dropping two files after a failed repeat keeps the earlier-results notice 
   await page.getByRole("button", { name: "Analyze bill" }).click();
   await expect.poll(() => held.length).toBe(3);
   await expect(page.getByText("Only one file can be checked at a time")).toHaveCount(0);
+});
+
+test("a refused file and a failed request each keep their own message, whichever comes first", async ({ page }) => {
+  const held = await heldAnalyses(page);
+  await upload(page);
+  const analyze = page.getByRole("button", { name: "Analyze bill" });
+  await analyze.click();
+  await expect.poll(() => held.length).toBe(1);
+  await held[0].fulfill({ json: ANALYZE_OK });
+  await expect(page.getByRole("heading", { name: "Your results" })).toBeVisible();
+
+  const alert = page.getByRole("alert").filter({ hasText: "The repeat analysis failed." });
+  const status = page.locator('[aria-live="polite"]').first();
+  const picker = page.locator('input[type="file"]');
+  for (const first of ["failure", "refusal"]) {
+    const calls = held.length;
+    await analyze.click();
+    await expect.poll(() => held.length).toBe(calls + 1);
+    await expect(page.getByRole("alert").filter({ hasText: "notes.txt" })).toHaveCount(0);
+    const fail = () => held[calls].fulfill({ status: 500, json: { detail: "The repeat analysis failed." } });
+    if (first === "failure") {
+      await fail();
+      await expect(alert).toBeVisible();
+      await picker.setInputFiles(NOTES);
+    } else {
+      await picker.setInputFiles(NOTES);
+      await expect(page.getByRole("alert")).toContainText("notes.txt");
+      await fail();
+    }
+    await expect(alert).toContainText("notes.txt: That file type isn't supported");
+    await expect(status).toContainText("Your earlier results for bill.png are still below.");
+    await expect(page.getByText("Selected: bill.png")).toBeVisible();
+  }
 });
