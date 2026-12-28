@@ -112,8 +112,10 @@ export default function Analyzer() {
   const [analyzing, setAnalyzing] = useState(false);
   const [slow, setSlow] = useState(false);
   const [analyzeError, setAnalyzeError] = useState(null); // { text, failed, id }, set through showError
+  const [dropError, setDropError] = useState(null); // { text, id }, kept separate so it never hides a failed request
   const [result, setResult] = useState(null);
   const [sameAgain, setSameAgain] = useState(false); // the file these results came from was chosen again
+  const [lookupStopped, setLookupStopped] = useState(false); // choosing a file stopped an in-flight code check
   const [codesEdited, setCodesEdited] = useState(false); // typed codes changed since these results
   // Where the current result came from: "scan" (upload), "manual" (typed in) or "sample".
   const [source, setSource] = useState(null);
@@ -207,6 +209,7 @@ export default function Analyzer() {
     setAnalyzing(false);
     setLookingUp(false);
     setSameAgain(false);
+    setLookupStopped(false);
   }
 
   function clearResults() {
@@ -230,7 +233,23 @@ export default function Analyzer() {
     setAnalyzeError((last) => ({ text, failed, id: (last?.id ?? 0) + 1 }));
   }
 
+  function handleManyFiles() {
+    // Keep a failed request's error and its earlier-results status when refusing multiple files.
+    setAnalyzeError((last) => (last?.failed ? last : null));
+    setDropError((last) => ({
+      text: "Only one file can be checked at a time. Drop a single file.",
+      id: (last?.id ?? 0) + 1,
+    }));
+  }
+
   function handleFile(next) {
+    // Cancelling the picker after a finished scan (or during a repeat) shouldn't drop the open file or its error.
+    if (!next && result) {
+      retryRef.current = false;
+      if (analyzing) stopWaiting();
+      return;
+    }
+    setDropError(null);
     let problem = null;
     if (next && !ACCEPTED_TYPES.includes(next.type)) problem = WRONG_TYPE_MESSAGE;
     else if (next && next.size > MAX_UPLOAD_BYTES) problem = TOO_LARGE_MESSAGE;
@@ -257,16 +276,20 @@ export default function Analyzer() {
       setSameAgain(!analyzing);
       return;
     }
+    const wasLookingUp = lookingUp;
     setFile(next);
     // Results belong to the file they came from; don't leave them under a new name.
     // With no file, only stop waiting for the one being read: finished work stays.
-    if (next) clearResults();
-    else if (analyzing) stopWaiting();
+    if (next) {
+      clearResults();
+      if (wasLookingUp) setLookupStopped(true);
+    } else if (analyzing) stopWaiting();
   }
 
   function showSample() {
     setFile(null);
     setAnalyzeError(null);
+    setDropError(null);
     clearResults();
     setSource("sample");
     setResult(SAMPLE_RESULT);
@@ -290,6 +313,7 @@ export default function Analyzer() {
     }
     if (!file) return;
     setAnalyzeError(null);
+    setDropError(null);
     stopWaiting();
     setAnalyzing(true);
     const request = resultRequest.current;
@@ -316,6 +340,7 @@ export default function Analyzer() {
     // Switching to typing: drop the file that didn't work, so its controls don't linger.
     if (!lineItems.length) {
       setFile(null);
+      setDropError(null);
       // The form still holds the codes that failed, so keep saying why.
       if (analyzeError?.failed !== "lookup") setAnalyzeError(null);
     }
@@ -331,6 +356,7 @@ export default function Analyzer() {
   // The check being made, or the error from the last one, is about the values before this edit.
   function handleManualEdit() {
     if (lookingUp) stopWaiting();
+    else setLookupStopped(false);
     if (source === "manual") setCodesEdited(true);
     if (analyzeError?.failed === "lookup") setAnalyzeError(null);
   }
@@ -338,6 +364,7 @@ export default function Analyzer() {
   async function handleLookup(items) {
     const typed = JSON.stringify(items);
     setAnalyzeError(null);
+    setDropError(null);
     // Keep results that came from these same codes, or from the file still named above, until new
     // ones arrive. Results for other codes would look like the answer to these.
     if (source === "scan" || (result && result.typed === typed)) {
@@ -413,6 +440,8 @@ export default function Analyzer() {
       : "Checking your codes…";
   } else if (result && analyzeError?.failed) {
     status = `Your earlier results${file ? ` for ${file.name}` : ""} are still below.`;
+  } else if (lookupStopped && file) {
+    status = `Stopped checking your codes because you chose ${file.name}.`;
   } else if (codesEdited) {
     status = "You changed the codes, so the results below are for the codes you checked before.";
   } else if (result && !sample && summary.total === 0) {
@@ -445,6 +474,7 @@ export default function Analyzer() {
             file={file}
             onChoose={() => (retryRef.current = false)}
             onFile={handleFile}
+            onManyFiles={handleManyFiles}
             onAnalyze={handleAnalyze}
             analyzing={analyzing}
           />
@@ -489,8 +519,9 @@ export default function Analyzer() {
             )}
             {status}
           </div>
-          <div aria-live="assertive" role="alert" className="mt-3 empty:mt-0">
+          <div aria-live="assertive" role="alert" className="mt-3 space-y-1 empty:mt-0">
             {analyzeError && <p key={analyzeError.id} className="text-sm font-medium break-words text-flag">{analyzeError.text}</p>}
+            {dropError && <p key={`drop-${dropError.id}`} className="text-sm font-medium break-words text-flag">{dropError.text}</p>}
           </div>
         </div>
       </div>

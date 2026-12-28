@@ -21,9 +21,9 @@ const buttonSizes = {
   lg: "px-6 py-3 text-base",
 };
 const buttonVariants = {
-  primary: "bg-brand-600 text-white hover:bg-brand-700",
-  secondary: "border border-line bg-paper text-ink hover:bg-paper-2",
-  ghost: "text-brand-700 hover:bg-brand-50",
+  primary: "bg-brand-600 text-white hover:bg-brand-700 disabled:hover:bg-brand-600 aria-disabled:hover:bg-brand-600",
+  secondary: "border border-line bg-paper text-ink hover:bg-paper-2 disabled:hover:bg-paper aria-disabled:hover:bg-paper",
+  ghost: "text-brand-700 hover:bg-brand-50 disabled:hover:bg-transparent aria-disabled:hover:bg-transparent",
 };
 
 function classes(variant, size, className) {
