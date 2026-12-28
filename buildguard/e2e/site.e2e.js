@@ -67,7 +67,8 @@ test("home renders and film load, and the film respects reduced motion", async (
   await page.goto("/");
   const hero = page.getByRole("img", { name: /printed itemized bill/ });
   await expect(hero).toBeVisible();
-  expect(await hero.evaluate((img) => img.complete && img.naturalWidth > 0)).toBe(true);
+  // The page can finish loading before the image does.
+  await expect.poll(() => hero.evaluate((img) => img.complete && img.naturalWidth > 0)).toBe(true);
 
   const film = page.locator("video");
   await film.evaluate((v) => v.readyState >= 1 || new Promise((r) => v.addEventListener("loadedmetadata", r, { once: true })));
@@ -138,6 +139,27 @@ for (const width of [320, 390]) {
       return Math.max(...[...range.getClientRects()].filter((r) => r.width).map((r) => r.right));
     });
     expect(right).toBeLessThanOrEqual(width);
+  });
+}
+
+for (const size of [150, 200]) {
+  test(`with text at ${size}% the About page's cards keep their words inside`, async ({ page }) => {
+    await page.goto("/about");
+    await expect(page.locator("dl > div")).toHaveCount(3);
+    await page.addStyleTag({ content: `html { font-size: ${size}%; }` });
+    await page.evaluate(() => document.fonts.ready);
+    for (const width of [640, 768, 1280]) {
+      await page.setViewportSize({ width, height: 800 });
+      const past = await page.locator("dl > div").evaluateAll((cards) =>
+        cards.map((card) => {
+          const range = document.createRange();
+          range.selectNodeContents(card);
+          const right = Math.max(...[...range.getClientRects()].map((r) => r.right));
+          return right - (card.getBoundingClientRect().right - parseFloat(getComputedStyle(card).paddingRight));
+        }),
+      );
+      expect(Math.max(...past), `at ${width}px`).toBeLessThanOrEqual(0);
+    }
   });
 }
 

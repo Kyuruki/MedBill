@@ -33,6 +33,9 @@ function validate(row) {
   return errors;
 }
 
+const itemsFrom = (rows) =>
+  rows.map((r) => ({ code: r.code.trim(), charged: parseMoney(r.charged), units: Number(r.units) }));
+
 function Input({ id, label, value, onChange, error, inputMode, className = "", placeholder }) {
   const errorId = `${id}-error`;
   return (
@@ -57,15 +60,20 @@ function Input({ id, label, value, onChange, error, inputMode, className = "", p
 
 // Fallback for bills that won't OCR: the patient types each line's code, amount and
 // units. Only these three values are sent, and the server looks the rates up itself.
-// `onEdit` runs on every change, so a check of the old values, or its error, can be dropped.
+// `onEdit` runs on every change with the lines as they now are, so a check of the old values, or its
+// error, can be dropped.
 export default function ManualEntry({ onSubmit, onEdit, submitting }) {
   const baseId = useId();
   const [rows, setRows] = useState(() => [blankRow()]);
   const [errors, setErrors] = useState({});
 
+  function change(edit) {
+    onEdit(itemsFrom(edit(rows)));
+    setRows(edit);
+  }
+
   function update(id, field, value) {
-    onEdit();
-    setRows((rs) => rs.map((r) => (r.id === id ? { ...r, [field]: value } : r)));
+    change((rs) => rs.map((r) => (r.id === id ? { ...r, [field]: value } : r)));
     // Clear a field's error as soon as it's edited.
     setErrors((es) => (es[id]?.[field] ? { ...es, [id]: { ...es[id], [field]: undefined } } : es));
   }
@@ -85,7 +93,7 @@ export default function ManualEntry({ onSubmit, onEdit, submitting }) {
       document.getElementById(`${baseId}-${firstBad.id}-${field}`)?.focus();
       return;
     }
-    onSubmit(rows.map((r) => ({ code: r.code.trim(), charged: parseMoney(r.charged), units: Number(r.units) })));
+    onSubmit(itemsFrom(rows));
   }
 
   return (
@@ -132,8 +140,7 @@ export default function ManualEntry({ onSubmit, onEdit, submitting }) {
               <button
                 type="button"
                 onClick={() => {
-                  onEdit();
-                  setRows((rs) => rs.filter((x) => x.id !== r.id));
+                  change((rs) => rs.filter((x) => x.id !== r.id));
                   // This button goes with its line, so focus the next line's code, or the one before it.
                   const near = rows[i + 1] ?? rows[i - 1];
                   requestAnimationFrame(() => document.getElementById(`${baseId}-${near.id}-code`)?.focus());
@@ -154,9 +161,8 @@ export default function ManualEntry({ onSubmit, onEdit, submitting }) {
           variant="secondary"
           disabled={rows.length >= MAX_ROWS}
           onClick={() => {
-            onEdit();
             const row = blankRow();
-            setRows((rs) => [...rs, row]);
+            change((rs) => [...rs, row]);
             // Focus the new line's code once it renders.
             requestAnimationFrame(() => document.getElementById(`${baseId}-${row.id}-code`)?.focus());
           }}

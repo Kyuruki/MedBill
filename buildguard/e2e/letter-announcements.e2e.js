@@ -159,6 +159,41 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 1280, height: 800 
       });
     }
 
+    test("a letter already told isn't told again when the same bill fails to analyze", async ({ page }) => {
+      const { told, scans, succeed } = await askForLetter(page);
+      await succeed();
+      await expect(page.getByLabel("Generated dispute letter")).toBeVisible();
+      expect(await told()).toContain(READY);
+      for (const count of [2, 3]) {
+        await page.getByRole("button", { name: "Analyze bill" }).click();
+        await expect.poll(() => scans.length).toBe(count);
+        await told();
+        await scans.at(-1).fulfill({ status: 500, json: { detail: "The scan failed." } });
+        await expect(page.getByLabel("Generated dispute letter")).toBeVisible();
+        expect((await told()).sort()).toEqual(["The scan failed.", KEPT]);
+      }
+    });
+
+    for (const outcome of ["succeed", "fail"]) {
+      test(`a draft that ${outcome}s while hidden is still told if typed codes are checked before it could be`, async ({ page }) => {
+        const asked = await askForLetter(page);
+        await page.route("**/api/lookup", (r) => r.fulfill({ status: 500, json: { detail: "The check failed." } }));
+        await page.getByRole("button", { name: "Type the codes in yourself" }).click();
+        await page.getByLabel("Code", { exact: true }).fill("99213");
+        await page.getByLabel("Amount charged").fill("250");
+        await page.getByRole("button", { name: "Analyze bill" }).click();
+        await expect.poll(() => asked.scans.length).toBe(2);
+        const arrived = page.waitForResponse("**/api/generate-letter");
+        await asked[outcome]();
+        await arrived;
+        await page.waitForTimeout(200); // long enough for the page to take it in
+        await asked.told();
+        await page.getByRole("button", { name: "Check these codes" }).click();
+        await expect(page.getByRole("heading", { name: "Your results" })).toBeVisible();
+        expect(await asked.told()).toContain(outcome === "succeed" ? READY : "Your letter wasn't drafted. The letter service is busy.");
+      });
+    }
+
     test("Copy says whether it worked", async ({ page }) => {
       const { told, succeed } = await askForLetter(page);
       await succeed();
