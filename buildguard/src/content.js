@@ -1,6 +1,8 @@
 // Single source of truth for site copy and structured data.
 // Reused by pages, the layout (route titles), and Phase 4 JSON-LD (FAQ/steps).
 
+import { matchRoutes } from "react-router-dom";
+
 export const SITE = {
   name: "MedBill Analyzer",
   tagline: "A second opinion on your medical bill.",
@@ -82,10 +84,11 @@ export const PAGE_META = {
   },
 };
 
-export const DEFAULT_META = PAGE_META["/"];
+// The router also accepts "/faq/", "/FAQ" and "/%66aq", so let it say which page an address is.
+const PAGE_ROUTES = Object.keys(PAGE_META).map((path) => ({ path }));
+export const pagePath = (pathname) => matchRoutes(PAGE_ROUTES, { pathname })?.[0].route.path ?? pathname;
 
-// The router also accepts "/faq/" and "/FAQ", so look pages up by their plain path.
-export const pagePath = (pathname) => pathname.toLowerCase().replace(/\/+$/, "") || "/";
+export const pageTitle = (pathname) => PAGE_META[pagePath(pathname)]?.title ?? "Page not found | MedBill Analyzer";
 
 // The disclaimer. Used in the footer, the tool, and Privacy.
 export const DISCLAIMER =

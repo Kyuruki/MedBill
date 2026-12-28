@@ -4,7 +4,7 @@ import Header from "./components/Header.jsx";
 import Footer from "./components/Footer.jsx";
 import Seo from "./components/Seo.jsx";
 import Home from "./pages/Home.jsx";
-import { PAGE_META, DEFAULT_META, pagePath } from "./content.js";
+import { pageTitle } from "./content.js";
 
 // Home (the landing route) is eager so the first paint has full content; lazy-loading
 // it would render a short fallback, then push the footer down on load (a big layout
@@ -36,8 +36,7 @@ export default function App() {
   // Skipping this on first mount keeps the skip link and header reachable on load.
   useEffect(() => {
     if (hasMounted.current) {
-      const title = (PAGE_META[pagePath(location.pathname)] || DEFAULT_META).title;
-      if (announceRef.current) announceRef.current.textContent = title;
+      if (announceRef.current) announceRef.current.textContent = pageTitle(location.pathname);
       if (mainRef.current) mainRef.current.focus();
       window.scrollTo({ top: 0, behavior: "instant" });
     }
