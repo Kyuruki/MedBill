@@ -1633,3 +1633,120 @@ test("on a phone, a refused file with a very long name still shows the reason at
   });
   expect(linesAbove).toBeLessThanOrEqual(1);
 });
+
+async function dropFiles(page, files) {
+  const dataTransfer = await page.evaluateHandle((list) => {
+    const dt = new DataTransfer();
+    for (const f of list) {
+      dt.items.add(new File(["made up"], f.name, { type: f.mimeType ?? "image/png", lastModified: f.lastModified ?? 1_700_000_000_000 }));
+    }
+    return dt;
+  }, files);
+  await page.locator("label", { hasText: "PNG, JPEG, or PDF" }).dispatchEvent("drop", { dataTransfer });
+}
+
+test("dropping two files at once refuses both clearly and keeps what is open", async ({ page }) => {
+  mockApi(page, "analyze", { json: ANALYZE_OK });
+  await page.goto("/analyze");
+  await dropFiles(page, [{ name: "first.png" }, { name: "second.png" }]);
+  await expect(page.getByRole("alert")).toContainText("Only one file can be checked at a time");
+  await expect(page.getByText(/Selected:/)).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Analyze bill" })).toBeDisabled();
+
+  // With a finished scan open, dropping two files changes nothing.
+  await dropFile(page, SAME);
+  await page.getByRole("button", { name: "Analyze bill" }).click();
+  await expect(page.getByRole("heading", { name: "Your results" })).toBeVisible();
+  const units = unitsFor(page, "70450");
+  await units.fill("3");
+  await dropFiles(page, [{ name: "one.png" }, { name: "two.png" }]);
+  await expect(page.getByRole("alert").filter({ hasText: "Only one file can be checked at a time" })).toBeVisible();
+  await expect(page.getByText("Selected: bill.png")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Your results" })).toBeVisible();
+  await expect(units).toHaveValue("3");
+});
+
+test("cancelling the file picker after a finished scan changes nothing", async ({ page }) => {
+  mockApi(page, "analyze", { json: ANALYZE_OK });
+  await upload(page);
+  await page.getByRole("button", { name: "Analyze bill" }).click();
+  await expect(page.getByRole("heading", { name: "Your results" })).toBeVisible();
+  const workIsThere = await doWork(page);
+
+  // Simulate a browser firing change with an empty file list when the picker is cancelled.
+  await page.locator('input[type="file"]').setInputFiles([]);
+  await expect(page.getByText("Selected: bill.png")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Analyze bill" })).toBeEnabled();
+  await workIsThere();
+
+  // A visible error from a refused file stays too when cancelling.
+  await page.locator('input[type="file"]').setInputFiles(NOTES);
+  const notesAlert = page.getByRole("alert").filter({ hasText: "notes.txt: That file type isn't supported" });
+  await expect(notesAlert).toBeVisible();
+  await page.locator('input[type="file"]').setInputFiles([]);
+  await expect(notesAlert).toBeVisible();
+  await expect(page.getByText("Selected: bill.png")).toBeVisible();
+});
+
+test("dropping a different file while typed codes are checked says the check stopped", async ({ page }) => {
+  const held = await heldLookup(page);
+  await expect(page.getByText("Checking your codes…")).toBeVisible();
+  await dropFile(page, { name: "replacement.png", mimeType: "image/png" });
+  await expect(page.getByText("Selected: replacement.png")).toBeVisible();
+  const status = page.locator('[aria-live="polite"]').first();
+  await expect(status).toContainText("Stopped checking your codes");
+  await expect(status).toContainText("replacement.png");
+
+  // Late reply for the stopped check is still dropped.
+  const arrived = page.waitForResponse("**/api/lookup");
+  await held[0].fulfill({ json: result([line("99213", 250, 91)]) });
+  await (await arrived).finished();
+  await page.waitForTimeout(200);
+  await expect(page.getByRole("heading", { name: "Your results" })).toHaveCount(0);
+});
+
+test("while analyzing, hovering over the Analyze button does not change its colour", async ({ page }) => {
+  await heldAnalyses(page);
+  await upload(page);
+  await page.getByRole("button", { name: "Analyze bill" }).click();
+  const analyzing = page.getByRole("button", { name: "Analyzing…" });
+  await expect(analyzing).toHaveAttribute("aria-disabled", "true");
+  await page.mouse.move(0, 0);
+  await page.waitForTimeout(200);
+  const restColor = await analyzing.evaluate((el) => getComputedStyle(el).backgroundColor);
+  await analyzing.hover();
+  await page.waitForTimeout(200);
+  const hoverColor = await analyzing.evaluate((el) => getComputedStyle(el).backgroundColor);
+  expect(hoverColor).toBe(restColor);
+});
+
+test("dropping two files after a failed repeat keeps the earlier-results notice and both errors", async ({ page }) => {
+  const held = await heldAnalyses(page);
+  await upload(page);
+  await page.getByRole("button", { name: "Analyze bill" }).click();
+  await expect.poll(() => held.length).toBe(1);
+  await held[0].fulfill({ json: ANALYZE_OK });
+  await expect(page.getByRole("heading", { name: "Your results" })).toBeVisible();
+
+  await page.getByRole("button", { name: "Analyze bill" }).click();
+  await expect.poll(() => held.length).toBe(2);
+  await held[1].fulfill({ status: 500, json: { detail: "The repeat analysis failed." } });
+
+  const status = page.locator('[aria-live="polite"]').first();
+  await expect(status).toContainText("Your earlier results for bill.png are still below.");
+  await expect(page.getByRole("alert").filter({ hasText: "The repeat analysis failed." })).toBeVisible();
+
+  await dropFiles(page, [{ name: "one.png" }, { name: "two.png" }]);
+  await expect(status).toContainText("Your earlier results for bill.png are still below.");
+  await expect(status).not.toContainText("Analysis complete");
+  const alert = page.getByRole("alert").filter({ hasText: "Only one file can be checked at a time" });
+  await expect(alert).toBeVisible();
+  await expect(alert).toContainText("The repeat analysis failed.");
+  await expect(page.getByText("Selected: bill.png")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Your results" })).toBeVisible();
+
+  // Starting a valid repeat clears the multi-file error.
+  await page.getByRole("button", { name: "Analyze bill" }).click();
+  await expect.poll(() => held.length).toBe(3);
+  await expect(page.getByText("Only one file can be checked at a time")).toHaveCount(0);
+});

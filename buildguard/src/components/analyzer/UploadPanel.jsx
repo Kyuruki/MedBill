@@ -7,7 +7,7 @@ const ACCEPT = "image/png,image/jpeg,application/pdf,.png,.jpg,.jpeg,.pdf";
 // and screen-reader users operate the input directly; pointer users can also drag.
 // `ref` (a plain prop in React 19) reaches the input, so "Try another file" can reopen the picker.
 // `onChoose` runs whenever the picker opens or a file is dropped, before any `onFile`.
-export default function UploadPanel({ ref, analyzeRef, file, onChoose, onFile, onAnalyze, analyzing }) {
+export default function UploadPanel({ ref, analyzeRef, file, onChoose, onFile, onManyFiles, onAnalyze, analyzing }) {
   const inputId = useId();
   const hintId = useId();
   const [dragging, setDragging] = useState(false);
@@ -15,10 +15,14 @@ export default function UploadPanel({ ref, analyzeRef, file, onChoose, onFile, o
   function handleDrop(e) {
     e.preventDefault();
     setDragging(false);
-    const dropped = e.dataTransfer.files?.[0];
-    if (!dropped) return;
+    const files = e.dataTransfer.files;
+    if (!files?.length) return;
     onChoose();
-    onFile(dropped);
+    if (files.length > 1) {
+      onManyFiles?.();
+      return;
+    }
+    onFile(files[0]);
   }
 
   return (
