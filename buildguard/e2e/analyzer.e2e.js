@@ -2127,7 +2127,8 @@ for (const width of [320, 390, 1280]) {
       await upload(page);
       await page.getByRole("button", { name: "Analyze bill" }).click();
       await expect(page.getByRole("heading", { name: "Your results" })).toBeVisible();
-      const clashes = await page.evaluate(() => {
+      const clashes = await page.evaluate(async () => {
+        await document.fonts.ready; // the figures are wider in the page's own font
         const found = [];
         for (const list of document.querySelectorAll("main dl")) {
           if (!list.checkVisibility()) continue;
