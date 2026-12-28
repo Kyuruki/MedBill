@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, NavLink, useLocation } from "react-router-dom";
 import { NAV } from "../content.js";
 import { Button, Container } from "./ui.jsx";
@@ -14,6 +14,8 @@ function navLinkClass({ isActive }) {
 export default function Header() {
   const [open, setOpen] = useState(false);
   const location = useLocation();
+  const toggleRef = useRef(null);
+  const menuRef = useRef(null);
 
   // Close the mobile menu whenever the route changes (covers link clicks AND
   // browser back/forward) using the recommended "adjust state during render"
@@ -24,10 +26,24 @@ export default function Header() {
     setOpen(false);
   }
 
-  // Close on Escape while the menu is open.
+  // Choosing the page you're already on doesn't change the route, so close here.
+  // Modified clicks open a new tab or window and leave this page alone. Closing hides
+  // the menu's own links, so those hand focus to the button; the brand link keeps it.
+  const closeIfCurrent = (e, to) => {
+    if (to !== location.pathname || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    setOpen(false);
+    if (menuRef.current?.contains(e.currentTarget)) toggleRef.current?.focus();
+  };
+
+  // Close on Escape while the menu is open. Hiding a focused link would drop
+  // keyboard focus, so hand it back to the button first.
   useEffect(() => {
     if (!open) return;
-    const onKey = (e) => e.key === "Escape" && setOpen(false);
+    const onKey = (e) => {
+      if (e.key !== "Escape") return;
+      if (menuRef.current?.contains(document.activeElement)) toggleRef.current?.focus();
+      setOpen(false);
+    };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [open]);
@@ -35,7 +51,7 @@ export default function Header() {
   return (
     <header className="print:hidden sticky top-0 z-40 border-b border-line bg-paper/90 backdrop-blur">
       <Container className="flex h-16 items-center justify-between gap-4">
-        <Link to="/" className="flex items-center gap-2 rounded-md text-ink" aria-label="MedBill Analyzer home">
+        <Link to="/" onClick={(e) => closeIfCurrent(e, "/")} className="flex items-center gap-2 rounded-md text-ink" aria-label="MedBill Analyzer home">
           <BrandMark className="h-7 w-7 text-brand-600" />
           <span className="font-display text-lg font-extrabold tracking-tight">MedBill Analyzer</span>
         </Link>
@@ -50,6 +66,7 @@ export default function Header() {
         </nav>
 
         <button
+          ref={toggleRef}
           type="button"
           className="inline-flex h-10 w-10 items-center justify-center rounded-md border border-line text-ink md:hidden"
           aria-expanded={open}
@@ -63,12 +80,21 @@ export default function Header() {
         </button>
       </Container>
 
-      <nav id="mobile-nav" aria-label="Primary mobile" hidden={!open} className="border-t border-line bg-paper md:hidden">
+      {/* The header is sticky, so page scrolling can't reveal links below a short screen:
+          the menu scrolls itself. 4rem is the bar above, 1px the header's border. */}
+      <nav
+        ref={menuRef}
+        id="mobile-nav"
+        aria-label="Primary mobile"
+        hidden={!open}
+        className="max-h-[calc(100dvh-4rem-1px)] scroll-py-3 overflow-y-auto overscroll-contain border-t border-line bg-paper md:hidden"
+      >
         <Container className="flex flex-col gap-1 py-3">
           {[...NAV, { to: "/privacy", label: "Privacy" }].map((item) => (
             <NavLink
               key={item.to}
               to={item.to}
+              onClick={(e) => closeIfCurrent(e, item.to)}
               className={({ isActive }) =>
                 `rounded-md px-3 py-2.5 text-base font-medium ${isActive ? "bg-brand-50 text-brand-700" : "text-ink hover:bg-paper-2"}`
               }
@@ -76,7 +102,7 @@ export default function Header() {
               {item.label}
             </NavLink>
           ))}
-          <Button to="/analyze" size="lg" className="mt-2">Analyze a bill</Button>
+          <Button to="/analyze" size="lg" className="mt-2" onClick={(e) => closeIfCurrent(e, "/analyze")}>Analyze a bill</Button>
         </Container>
       </nav>
     </header>
