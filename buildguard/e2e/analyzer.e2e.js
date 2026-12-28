@@ -2135,7 +2135,10 @@ for (const width of [320, 390, 1280]) {
           const figures = [...list.querySelectorAll("dd")].map((dd) => {
             const range = document.createRange();
             range.selectNodeContents(dd);
-            return { text: dd.textContent, box: range.getBoundingClientRect() };
+            // Rows go by each figure's own line: large text can reach a little past it, above or below.
+            const { left, right } = range.getBoundingClientRect();
+            const { top, bottom } = dd.getBoundingClientRect();
+            return { text: dd.textContent, box: { left, right, top, bottom } };
           });
           for (const a of figures) {
             if (a.box.right > edge) found.push(`${a.text} leaves its box`);
