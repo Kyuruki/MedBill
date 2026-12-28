@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { Button } from "../ui.jsx";
 import { codeKind } from "../../content.js";
 
@@ -47,7 +47,24 @@ function rowStatus(li) {
 // with an error, and the line keeps its last valid units. Leaving the box reverts it.
 function UnitsInput({ li, onUnits, label }) {
   const [draft, setDraft] = useState(null);
+  // A press elsewhere leaves the box at once. Closing up the error's space before the mouse button
+  // or finger lifts would move the button being pressed, and the press would be lost.
+  const [pressing, setPressing] = useState(false);
   const errorId = useId();
+  const hasError = draft !== null;
+  useEffect(() => {
+    if (!hasError && !pressing) return;
+    const press = () => setPressing(true);
+    const lift = () => setTimeout(() => setPressing(false)); // after the click that follows
+    window.addEventListener("mousedown", press);
+    window.addEventListener("mouseup", lift);
+    window.addEventListener("dragend", lift);
+    return () => {
+      window.removeEventListener("mousedown", press);
+      window.removeEventListener("mouseup", lift);
+      window.removeEventListener("dragend", lift);
+    };
+  }, [hasError, pressing]);
   return (
     <span className="inline-flex flex-col items-end">
       <input
@@ -67,10 +84,12 @@ function UnitsInput({ li, onUnits, label }) {
           } else setDraft(e.target.value);
         }}
         onBlur={() => setDraft(null)}
+        // Browsers step a focused number box on scroll, which would change the units unnoticed.
+        onWheel={(e) => e.currentTarget.blur()}
         className={`tnums w-16 rounded-md border bg-paper px-2 py-1 text-right font-mono text-sm text-ink focus-visible:border-brand-500 ${draft !== null ? "border-flag" : "border-line"}`}
       />
-      {draft !== null && (
-        <span id={errorId} className="mt-1 font-sans text-xs font-medium text-flag">
+      {(hasError || pressing) && (
+        <span id={errorId} className={`mt-1 font-sans text-xs font-medium text-flag ${hasError ? "" : "invisible print:hidden"}`}>
           Whole number, 1 to 999
         </span>
       )}

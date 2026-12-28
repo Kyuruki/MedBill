@@ -107,6 +107,13 @@ function shortName(name) {
 
 const LINK = "font-medium text-brand-700 underline underline-offset-2 hover:text-brand-900";
 
+// In a new tab: leaving this page would lose the results, units and letter.
+const WHY_LINK = (
+  <Link to="/faq" target="_blank" className={LINK}>
+    why<span className="sr-only print:hidden"> (opens in a new tab)</span>
+  </Link>
+);
+
 export default function Analyzer() {
   const [file, setFile] = useState(null);
   const [analyzing, setAnalyzing] = useState(false);
@@ -548,7 +555,7 @@ export default function Analyzer() {
               <p className="mt-2 max-w-prose text-sm text-ink-soft">
                 Checked using the codes and amounts you typed in. Medicare rates are a benchmark, not what you owe. On a
                 hospital bill, Medicare also pays the hospital separately, so these multiples can read high (
-                <Link to="/faq" className={LINK}>why</Link>).
+                {WHY_LINK}).
               </p>
             )}
             {source === "scan" && summary.total > 0 && (
@@ -556,7 +563,7 @@ export default function Analyzer() {
                 <p className="mt-2 max-w-prose text-sm text-ink-soft">
                   Codes and amounts were read automatically, so check them against your bill. Medicare rates are a
                   benchmark, not what you owe. On a hospital bill, Medicare also pays the hospital separately, so these
-                  multiples can read high (<Link to="/faq" className={LINK}>why</Link>).
+                  multiples can read high ({WHY_LINK}).
                 </p>
                 <Callout tone="warn" title="Check the units on each line" className="mt-3 max-w-2xl">
                   We read quantities when we can spot them, and ask you to confirm. Where we can't, if your bill shows
