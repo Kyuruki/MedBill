@@ -91,6 +91,33 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 1280, height: 800 
       expect(await told()).toEqual([READY]);
     });
 
+    test("a long wait for a letter says so once, on screen and aloud, each time", async ({ page }) => {
+      await page.clock.install();
+      const { told, letters, succeed } = await askForLetter(page);
+      const usual = page.locator("p:not([aria-live])", { hasText: /^This usually takes 5 to 15 seconds/ });
+      const long = page.locator("p:not([aria-live])", { hasText: /^Still working\..* up to 2 minutes/ });
+      for (const again of [false, true]) {
+        if (again) {
+          await page.getByRole("button", { name: "Draft again" }).click();
+          await expect.poll(() => letters.length).toBe(2);
+        }
+        expect(await told()).toEqual([expect.stringMatching(WAITING)]);
+        await page.clock.fastForward(10_000); // still within the usual time
+        await expect(usual).toBeVisible();
+        expect(await told()).toEqual([]);
+        await page.clock.fastForward(6_000);
+        await expect(long).toBeVisible();
+        await expect(usual).toHaveCount(0);
+        expect(await told()).toEqual([`Drafting your letter. ${await long.innerText()}`]);
+        await page.clock.fastForward(60_000);
+        expect(await told()).toEqual([]);
+        await succeed();
+        await expect(page.getByLabel("Generated dispute letter")).toBeEditable();
+        await expect(long).toHaveCount(0);
+        expect(await told()).toEqual([READY]);
+      }
+    });
+
     test("a letter that's out of date when it arrives says so", async ({ page }) => {
       const { told, succeed } = await askForLetter(page);
       await page.getByLabel("Provider name").fill("Made-up Clinic");
@@ -146,6 +173,28 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 1280, height: 800 
       await copy.click();
       await expect(page.getByText("Copied to clipboard")).toBeVisible();
       expect(await told()).toEqual(["Copied to clipboard"]);
+    });
+
+    test("the message after Copy doesn't move the letter or the buttons", async ({ page }) => {
+      const { succeed } = await askForLetter(page);
+      await succeed();
+      const letter = page.getByLabel("Generated dispute letter");
+      const copy = page.getByRole("button", { name: /^Cop/ });
+      const tops = () =>
+        Promise.all([letter, copy, page.getByRole("button", { name: "Print" })].map((l) => l.evaluate((el) => el.getBoundingClientRect().top + window.scrollY)));
+      await copy.waitFor();
+      for (const width of viewport.width === 390 ? [390, 320, 360, 640, 700] : [1280]) {
+        await page.setViewportSize({ width, height: viewport.height });
+        const before = await tops();
+        for (const [works, message] of [[false, "Couldn't copy automatically."], [true, "Copied to clipboard"]]) {
+          await page.evaluate((ok) => (navigator.clipboard.writeText = () => (ok ? Promise.resolve() : Promise.reject(new Error("blocked")))), works);
+          await copy.click();
+          await expect(page.getByText(message)).toBeInViewport({ ratio: 1 });
+          expect(await tops(), `"${message}" at ${width}px`).toEqual(before);
+        }
+        await expect(page.getByText("Copied to clipboard")).toHaveCount(0);
+        expect(await tops(), `after the message at ${width}px`).toEqual(before);
+      }
     });
   });
 }

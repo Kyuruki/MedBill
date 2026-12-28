@@ -19,6 +19,8 @@ const EMPTY_MESSAGE = "That file is empty (0 bytes), so there is nothing to read
 const NETWORK_MESSAGE = "We couldn't reach the server. Check your connection and try again.";
 // Modal scales to zero, so the first request after a quiet spell waits for a container.
 const SLOW_AFTER_MS = 8000;
+// The end of the usual time the letter's wait message gives.
+const LETTER_SLOW_AFTER_MS = 15000;
 // Matches backend LETTER_MIN_MULTIPLE: the letter argues only "Above reference" and up.
 const LETTER_MIN_MULTIPLE = 2;
 // Matches the proxy and backend MAX_LINE_ITEMS: the most charges one letter can carry.
@@ -115,10 +117,23 @@ const WHY_LINK = (
   </Link>
 );
 
+// True once `waiting` has lasted `ms`.
+function useSlow(waiting, ms) {
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    if (!waiting) return;
+    const t = setTimeout(() => setSlow(true), ms);
+    return () => {
+      clearTimeout(t);
+      setSlow(false);
+    };
+  }, [waiting, ms]);
+  return slow;
+}
+
 export default function Analyzer() {
   const [file, setFile] = useState(null);
   const [analyzing, setAnalyzing] = useState(false);
-  const [slow, setSlow] = useState(false);
   const [analyzeError, setAnalyzeError] = useState(null); // { text, failed, id }, set through showError
   const [dropError, setDropError] = useState(null); // { text, id }, kept separate so it never hides a failed request
   const [result, setResult] = useState(null);
@@ -195,18 +210,12 @@ export default function Analyzer() {
   }, [result]);
 
   const working = analyzing || lookingUp;
+  const slow = useSlow(working, SLOW_AFTER_MS);
+  const letterSlow = useSlow(letterLoading, LETTER_SLOW_AFTER_MS);
   const statusRef = useRef(null);
   // On a phone the status sits under the button, often below the fold: bring it up.
   useEffect(() => {
     if (working) statusRef.current?.scrollIntoView({ block: "nearest" });
-  }, [working]);
-  useEffect(() => {
-    if (!working) return;
-    const t = setTimeout(() => setSlow(true), SLOW_AFTER_MS);
-    return () => {
-      clearTimeout(t);
-      setSlow(false);
-    };
   }, [working]);
 
   // A refusal is often below the fold too. Nothing else changes, so show it at once, not smoothly.
@@ -475,11 +484,14 @@ export default function Analyzer() {
   }
   if (sameAgain && file) status = `${shortName(file.name)} is already open, so nothing was cleared. ${status}`;
 
+  const letterWait = letterSlow
+    ? "Still working. This can take up to 2 minutes. Keep this page open."
+    : "This usually takes 5 to 15 seconds, longer if the server has been idle.";
   // For screen readers: the letter's wait and arrival. Held back while the results are hidden, since
   // new ones would replace the letter. An error is told where it shows, unless it came while hidden.
   let letterStatus = "";
   if (!working) {
-    if (letterLoading) letterStatus = "Drafting your letter. This usually takes 5 to 15 seconds, longer if the server has been idle.";
+    if (letterLoading) letterStatus = `Drafting your letter. ${letterWait}`;
     else if (letterError) letterStatus = letterErrorHidden ? `Your letter wasn't drafted. ${letterError}` : "";
     else if (letterBasis) letterStatus = "Your letter is ready.";
   }
@@ -641,6 +653,7 @@ export default function Analyzer() {
               onDetail={(key, value) => setDetails((d) => ({ ...d, [key]: value }))}
               onGenerate={handleGenerateLetter}
               loading={letterLoading}
+              wait={letterWait}
               letter={letter}
               drafted={letterBasis}
               onLetterChange={setLetter}

@@ -1,5 +1,6 @@
 import { Link, useLocation } from "react-router-dom";
 import { NAV, DISCLAIMER } from "../content.js";
+import { goToTop, staysHere } from "../currentPage.js";
 import { Container } from "./ui.jsx";
 import BrandMark from "./BrandMark.jsx";
 
@@ -12,12 +13,8 @@ const FOOTER_LINKS = [
 export default function Footer() {
   const { pathname } = useLocation();
 
-  // Choosing the page you're already on doesn't change the route, so App won't go to the
-  // top of the page and focus it. Do that here. Modified clicks leave this page alone.
   const topIfCurrent = (e, to) => {
-    if (to !== pathname || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-    document.getElementById("main")?.focus({ preventScroll: true });
-    window.scrollTo({ top: 0, behavior: "instant" });
+    if (staysHere(e, to, pathname)) goToTop();
   };
 
   return (
