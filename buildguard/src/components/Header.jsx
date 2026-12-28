@@ -14,6 +14,8 @@ function navLinkClass({ isActive }) {
 export default function Header() {
   const [open, setOpen] = useState(false);
   const location = useLocation();
+  const headerRef = useRef(null);
+  const brandRef = useRef(null);
   const toggleRef = useRef(null);
   const menuRef = useRef(null);
 
@@ -37,21 +39,57 @@ export default function Header() {
 
   // Close on Escape while the menu is open. Hiding a focused link would drop
   // keyboard focus, so hand it back to the button first.
+  // Also close when focus moves from the header to the page, which the menu covers: on
+  // focusout, so the menu is gone before the browser scrolls to what gets focus, and on
+  // focusin for when nothing had focus. Not in the middle of a press: closing would move
+  // the page before the click lands.
+  // And close when the window gets too wide for the menu, so it can't reappear later.
   useEffect(() => {
     if (!open) return;
+    let pressing = false;
     const onKey = (e) => {
+      pressing = false;
       if (e.key !== "Escape") return;
       if (menuRef.current?.contains(document.activeElement)) toggleRef.current?.focus();
       setOpen(false);
     };
+    const onPress = () => {
+      pressing = true;
+    };
+    const onClick = () => {
+      pressing = false;
+    };
+    const onFocusMove = (e) => {
+      const to = e.type === "focusin" ? e.target : e.relatedTarget;
+      if (!pressing && to && !headerRef.current?.contains(to)) setOpen(false);
+    };
+    const onResize = () => {
+      if (toggleRef.current?.offsetParent) return; // the menu button is still displayed
+      // The browser may already have dropped focus from the hidden link to the body.
+      const focused = document.activeElement;
+      if (focused === document.body || headerRef.current?.contains(focused)) brandRef.current?.focus();
+      setOpen(false);
+    };
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    window.addEventListener("pointerdown", onPress);
+    window.addEventListener("click", onClick, true); // before the click's own handlers move focus
+    window.addEventListener("focusout", onFocusMove);
+    window.addEventListener("focusin", onFocusMove);
+    window.addEventListener("resize", onResize);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("pointerdown", onPress);
+      window.removeEventListener("click", onClick, true);
+      window.removeEventListener("focusout", onFocusMove);
+      window.removeEventListener("focusin", onFocusMove);
+      window.removeEventListener("resize", onResize);
+    };
   }, [open]);
 
   return (
-    <header className="print:hidden sticky top-0 z-40 border-b border-line bg-paper/90 backdrop-blur">
+    <header ref={headerRef} className="print:hidden sticky top-0 z-40 border-b border-line bg-paper/90 backdrop-blur">
       <Container className="flex h-16 items-center justify-between gap-4">
-        <Link to="/" onClick={(e) => closeIfCurrent(e, "/")} className="flex items-center gap-2 rounded-md text-ink" aria-label="MedBill Analyzer home">
+        <Link ref={brandRef} to="/" onClick={(e) => closeIfCurrent(e, "/")} className="flex items-center gap-2 rounded-md text-ink" aria-label="MedBill Analyzer home">
           <BrandMark className="h-7 w-7 text-brand-600" />
           <span className="font-display text-lg font-extrabold tracking-tight">MedBill Analyzer</span>
         </Link>
