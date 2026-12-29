@@ -113,7 +113,7 @@ export const STEPS = [
   {
     n: "02",
     title: "We read the codes and charges",
-    body: "Optical character recognition pulls out the CPT/HCPCS codes and dollar amounts. It's plain pattern matching, with no AI guessing at your numbers.",
+    body: "Optical character recognition pulls out the 5-digit CPT/HCPCS codes and dollar amounts. It's plain pattern matching, with no AI guessing at your numbers.",
   },
   {
     n: "03",
@@ -123,7 +123,7 @@ export const STEPS = [
   {
     n: "04",
     title: "See how each line compares",
-    body: "Every line shows what you were charged as a multiple of the Medicare reference rate, labelled Near (under 2×), Above (2× to 5×) or Far above (5× or more). If any are 2× or more, you can have an AI draft a letter asking for a review, from those figures only.",
+    body: "Every line we can check shows what you were charged as a multiple of the Medicare reference rate, labelled Near (under 2×), Above (2× to 5×) or Far above (5× or more). If any are 2× or more, you can have an AI draft a letter asking for a review, from those figures only.",
   },
 ];
 
@@ -134,7 +134,7 @@ export const FAQ = [
   },
   {
     q: "How should I read the multiple next to each line?",
-    a: "It is the amount charged divided by the CMS Medicare reference rate for that code, so 3× means three times what Medicare pays. Almost every US bill sits above Medicare: private insurers pay roughly two to two and a half times Medicare on average. So a multiple on its own is not a problem. Each line is labelled: Near reference (under 2×) is below what private insurers typically pay; Above reference (2× to 5×) is around or above typical private prices and reasonable to ask about; Far above reference (5× or more) is an outlier worth questioning. Unverified means we don't have a Medicare rate we can fairly compare it with, so it wasn't checked.",
+    a: "It is the amount charged divided by the CMS Medicare reference rate for that code, so 3× means three times what Medicare pays. Almost every US bill sits above Medicare: private insurers pay roughly two to two and a half times Medicare on average. So a multiple on its own is not a problem. Each line is labelled: Near reference (under 2×) is below what private insurers typically pay; Above reference (2× to 5×) is around or above typical private prices and reasonable to ask about; Far above reference (5× or more) is an outlier worth questioning. Unverified means we don't have a Medicare rate we can fairly compare it with, so it wasn't checked. Check units means your bill may show several units on that line; confirm them to see its real comparison.",
   },
   {
     q: "Which charges go into the dispute letter?",
@@ -142,7 +142,7 @@ export const FAQ = [
   },
   {
     q: "What if a line covers more than one unit?",
-    a: "Some lines bill several units of the same thing, for example 3 blood tests in one line (look for a Qty or Units column on your bill). On an upload, MedBill Analyzer suggests a quantity when it spots one next to the charge (\"Use 3 units\"), but it can't always, so every line of your results also has a Units box (the sample doesn't): set it to the number on your bill and that line is compared with the rate for that many units. Before drafting a letter from an upload, you confirm you've checked them. If you type codes in yourself, you enter the units there.",
+    a: "Some lines bill several units of the same thing, for example 3 blood tests in one line (look for a Qty or Units column on your bill). On an upload, MedBill Analyzer suggests a quantity when it spots one next to the charge (\"Use 3 units\"), but it can't always, so every line we could check also has a Units box (the sample doesn't): set it to the number on your bill and that line is compared with the rate for that many units. Before drafting a letter from an upload, you confirm you've checked them. If you type codes in yourself, you enter the units there.",
   },
   {
     q: "Is the comparison fair for a hospital bill?",
@@ -170,7 +170,7 @@ export const FAQ = [
   },
   {
     q: "Does a high multiple mean I was defrauded?",
-    a: "No. A charge above the Medicare reference rate is normal and usually entirely legitimate: negotiated commercial rates typically run around two to three times Medicare, and facility costs and your specific plan vary on top of that. A high multiple is a prompt to ask for an itemized justification, not an accusation.",
+    a: "No. A charge above the Medicare reference rate is normal and usually entirely legitimate: private insurers pay roughly two to two and a half times Medicare on average, and facility costs and your specific plan vary on top of that. A high multiple is a prompt to ask for an itemized justification, not an accusation.",
   },
   {
     q: "Can I really dispute a bill with the letter?",
