@@ -8,6 +8,8 @@ const FIELDS = [
   { key: "statement_date", label: "Statement date", hint: "e.g. March 4, 2026" },
 ];
 
+const MAX_FIELD_LENGTH = 200; // the proxy and backend cap
+
 function Field({ label, hint, value, onChange, autoComplete = "off" }) {
   const id = useId();
   return (
@@ -20,6 +22,7 @@ function Field({ label, hint, value, onChange, autoComplete = "off" }) {
         type="text"
         value={value}
         placeholder={hint}
+        maxLength={MAX_FIELD_LENGTH}
         onChange={(e) => onChange(e.target.value)}
         className="w-full rounded-lg border border-line bg-paper px-3 py-2.5 text-ink placeholder:text-muted focus-visible:border-brand-500"
         autoComplete={autoComplete}

@@ -6,8 +6,10 @@ const LETTER_RULES = [{ name: "hour", limit: 5, windowMs: 3_600_000 }];
 function strOrNull(v) {
   if (typeof v !== "string") return null;
   const t = v.trim();
-  return t ? t.slice(0, 200) : null;
+  return t ? t.slice(0, 200) : null; // the page's fields and the backend stop at 200 too
 }
+
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 export default async function handler(req, res) {
   if (req.method !== "POST") {
@@ -34,6 +36,7 @@ export default async function handler(req, res) {
     account_no: strOrNull(body.account_no),
     statement_date: strOrNull(body.statement_date),
     source: body.source === "manual" ? "manual" : "scan",
+    ...(typeof body.letter_date === "string" && ISO_DATE.test(body.letter_date) && { letter_date: body.letter_date }),
   };
 
   try {

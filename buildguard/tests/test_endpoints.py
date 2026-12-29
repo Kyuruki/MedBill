@@ -250,6 +250,21 @@ class TestLookup:
         result = call(backend.generate_letter, json.dumps({"line_items": [{"code": "99213", "charged": 250.0}]}).encode())
         assert result["letter"] == "December 1, 2026\n\nDear Billing,"
 
+    def test_a_hidden_account_number_comes_back_as_it_was_typed(self, fee_schedule, monkeypatch):
+        class Messages:
+            def create(self, **kwargs):
+                text = "**Account Number: ****1234**\n\nDear Billing,"
+                return types.SimpleNamespace(stop_reason="end_turn", content=[types.SimpleNamespace(text=text)])
+
+        class Anthropic:
+            def __init__(self, **kwargs):
+                self.messages = Messages()
+
+        monkeypatch.setitem(sys.modules, "anthropic", types.SimpleNamespace(Anthropic=Anthropic))
+        body = {"line_items": [{"code": "99213", "charged": 250.0}], "account_no": " ****1234 "}
+        result = call(backend.generate_letter, json.dumps(body).encode())
+        assert result["letter"] == "Account Number: ****1234\n\nDear Billing,"
+
     def test_a_letter_cut_off_partway_is_never_returned(self, fee_schedule, monkeypatch):
         class Messages:
             def create(self, **kwargs):
