@@ -32,6 +32,9 @@ const LETTER_MIN_MULTIPLE = 2;
 // Matches the proxy and backend MAX_LINE_ITEMS: the most charges one letter can carry.
 const LETTER_MAX_LINES = 50;
 
+// Up to this size, even a slow line sends the file in about a minute.
+const BIG_UPLOAD_BYTES = 1024 * 1024;
+
 const EMPTY_DETAILS = { patient_name: "", provider_name: "", account_no: "", statement_date: "" };
 
 // The home-page demo rows as an analyze response, for "See a sample analysis".
@@ -96,17 +99,24 @@ function waitText(retryAfter) {
   const seconds = Number(retryAfter);
   if (!Number.isFinite(seconds) || seconds <= 0) return null;
   if (seconds < 90) return "about a minute";
-  return `about ${Math.ceil(seconds / 60)} minutes`;
+  if (seconds <= 7200) return `about ${Math.ceil(seconds / 60)} minutes`;
+  return `about ${Math.ceil(seconds / 3600)} hours`;
 }
+
+// Failures the server only names, without saying what to do.
+const BARE_ERROR = /^(Internal server error|Upstream error|Server temporarily unavailable|Failed to reach .* backend)\.$/;
 
 async function readError(response, fallback) {
   if (response.status === 413) return userError(TOO_LARGE_MESSAGE);
   const body = await response.json().catch(() => null);
-  const message = body?.detail || fallback;
+  const message = body?.detail && !BARE_ERROR.test(body.detail) ? body.detail : fallback;
   // A limit message should say when it lifts. Limits count per network address, so
   // other people on the same Wi-Fi share them.
   const wait = response.status === 429 ? waitText(response.headers.get("Retry-After")) : null;
-  return userError(wait ? `${message} You can try again in ${wait}. (Limits are per network, so others on your Wi-Fi count too.)` : message);
+  if (!wait) return userError(message);
+  // The server's own "wait a moment" or "try again later" would contradict the time.
+  const limit = message.replace(/ Please (wait a moment and )?try again( later)?\.$/, "");
+  return userError(`${limit} You can try again in ${wait}. (Limits are per network, so others on your Wi-Fi count too.)`);
 }
 
 // Sends a request and gives back its answer. `uploadBytes` allows time for a file on a slow line (16 KB a second).
@@ -521,9 +531,12 @@ export default function Analyzer() {
 
   let status = "";
   if (analyzing) {
-    status = slow
-      ? "Still working. The server was idle and is starting up, which can take up to 2 minutes. Keep this page open."
-      : "Analyzing your bill… usually 5 to 20 seconds, longer if the server has been idle.";
+    status = "Analyzing your bill… usually 5 to 20 seconds, longer if the server has been idle.";
+    if (slow)
+      status =
+        file?.size > BIG_UPLOAD_BYTES
+          ? "Still working. A big file can take a few minutes to upload on a slow connection, and the server can take up to 2 minutes to start if it was idle. Keep this page open."
+          : "Still working. The server was idle and is starting up, which can take up to 2 minutes. Keep this page open.";
   } else if (lookingUp) {
     status = slow
       ? "Still working. The server was idle and is starting up, which can take up to 2 minutes. Keep this page open."
@@ -668,11 +681,14 @@ export default function Analyzer() {
                   benchmark, not what you owe. On a hospital bill, Medicare also pays the hospital separately, so these
                   multiples can read high ({WHY_LINK}).
                 </p>
-                <Callout tone="warn" title="Check the units on each line" className="mt-3 max-w-2xl">
-                  We read quantities when we can spot them, and ask you to confirm. Where we can't, if your bill shows
-                  more than 1 for a line (often in a Qty or Units column), set that line's Units below, or it's compared
-                  with one unit's rate and looks higher than it is.
-                </Callout>
+                {/* An unverified line has no Units box. */}
+                {summary.verifiedCount > 0 && (
+                  <Callout tone="warn" title="Check the units on each line" className="mt-3 max-w-2xl">
+                    We read quantities when we can spot them, and ask you to confirm. Where we can't, if your bill shows
+                    more than 1 for a line (often in a Qty or Units column), set that line's Units below, or it's compared
+                    with one unit's rate and looks higher than it is.
+                  </Callout>
+                )}
               </>
             )}
             <div className="mt-6">
@@ -700,6 +716,8 @@ export default function Analyzer() {
               tooMany={forLetter.count > LETTER_MAX_LINES ? forLetter.count : 0}
               outdated={outdated}
               pendingUnits={summary.pendingCount}
+              checkedCount={summary.verifiedCount}
+              unverifiedCount={summary.total - summary.verifiedCount}
               source={source}
               sample={sample}
               details={details}

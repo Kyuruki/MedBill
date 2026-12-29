@@ -228,6 +228,8 @@ function EmptyState({ onRetry, onManual }) {
 export default function ResultsTable({ lineItems, summary, onRetry, onManual, onUnits }) {
   if (!lineItems.length) return <EmptyState onRetry={onRetry} onManual={onManual} />;
 
+  const { pendingCount } = summary;
+  const leftOut = pendingCount > 0 && `not counting the ${pendingCount === 1 ? "line" : `${pendingCount} lines`} marked Check units`;
   // Bill order, so each line is easy to find on the paper bill; the summary names the top one.
   const rows = lineItems.map((li, index) => ({ li: { ...li, index }, status: rowStatus(li) }));
   // Units only change the comparison for a checked code, so unverified lines get none.
@@ -244,7 +246,7 @@ export default function ResultsTable({ lineItems, summary, onRetry, onManual, on
         <Stat
           label="Highest vs. reference"
           value={summary.maxMultiple != null ? `${summary.maxMultiple.toFixed(2)}×` : "-"}
-          note={summary.maxCode ? `code ${summary.maxCode}` : undefined}
+          note={[summary.maxCode && `code ${summary.maxCode}`, leftOut].filter(Boolean).join(", ")}
           tone={summary.maxMultiple >= 5 ? "flag" : "ink"}
           mark={summary.maxMultiple >= 2}
         />
