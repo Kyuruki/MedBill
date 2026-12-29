@@ -2283,6 +2283,35 @@ for (const width of [320, 390, 1280]) {
   });
 }
 
+test("a typed amount over the limit says which line and what the limit is", async ({ page }) => {
+  const calls = mockApi(page, "lookup", { json: result([ANALYZE_OK.line_items[0]]) });
+  await page.goto("/analyze");
+  await page.getByRole("button", { name: "Type the codes in yourself" }).click();
+  await page.getByLabel("Code").fill("99213");
+  const amounts = page.getByLabel("Amount charged");
+  await amounts.first().fill("10,000,000.01");
+  const check = page.getByRole("button", { name: "Check these codes" });
+  await check.click();
+  await expect(amounts.first()).toHaveAccessibleDescription("This line is over the limit of $10,000,000 a line. Check the amount.");
+  await expect(amounts.first()).toBeFocused();
+
+  await amounts.first().fill("$10,000,000"); // the limit itself is fine
+  await page.getByRole("button", { name: "Add another line" }).click();
+  await page.getByLabel("Code (line 2)").fill("70450");
+  await amounts.nth(1).fill("145000000");
+  await check.click();
+  await expect(amounts.nth(1)).toHaveAccessibleDescription("Line 2 is over the limit of $10,000,000 a line. Check the amount.");
+  await expect(amounts.first()).toHaveAccessibleDescription("");
+  expect(calls).toHaveLength(0);
+
+  await page.getByRole("button", { name: "Remove line 1" }).click(); // the message follows its line
+  await expect(amounts).toHaveAccessibleDescription("This line is over the limit of $10,000,000 a line. Check the amount.");
+  await amounts.fill("1,450");
+  await check.click();
+  await expect.poll(() => calls.length).toBe(1);
+  expect(calls[0].postDataJSON().line_items).toEqual([{ code: "70450", charged: 1450, units: 1 }]);
+});
+
 test("a typed code that can't be checked says what to do about it", async ({ page }) => {
   const calls = mockApi(page, "lookup", { json: result([ANALYZE_OK.line_items[0]]) });
   await page.goto("/analyze");

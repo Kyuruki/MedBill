@@ -53,8 +53,8 @@ stack traces, paths, or secrets are ever returned to the client.
 - Request: JSON `{ line_items, patient_name?, provider_name?, account_no?, statement_date?,
   letter_date? }`. `letter_date` is today where the person is (`YYYY-MM-DD`); the backend uses it only
   if it is within a day of its own date.
-  The proxy whitelists fields (line items reduced to `code` + `charged`) and forwards with
-  `X-Proxy-Secret` + `X-Client-IP`.
+  The proxy whitelists fields (line items reduced to `code`, `charged` and `units`, if
+  given) and forwards with `X-Proxy-Secret` + `X-Client-IP`.
 - **Server-side re-verification:** the backend ignores client-supplied rates and re-derives
   overcharges from the CMS tables, so the letter only ever cites verified figures.
 - Response: `{ status, request_id, letter }` or `{ status, letter: null, message }`.
