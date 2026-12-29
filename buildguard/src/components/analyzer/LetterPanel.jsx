@@ -49,6 +49,8 @@ export default function LetterPanel({
   tooMany = 0, // how many charges qualify, when that's more than one letter can carry
   outdated = null, // what changed since the letter was drafted: "units" or "details"
   pendingUnits = 0,
+  checkedCount, // how many lines have a rate to compare with
+  unverifiedCount,
   source,
   sample,
   details,
@@ -142,8 +144,8 @@ export default function LetterPanel({
   if (sample) {
     intro = (
       <p className="mt-2 max-w-prose text-sm text-ink-soft">
-        This is sample data, so there's no letter to draft. Upload your own itemized bill above and, if any charges
-        check out above the CMS reference rate, you can draft a review request here.
+        This is sample data, so there's no letter to draft. Upload your own itemized bill above and, if any charges are
+        2× the CMS reference rate or more, you can draft a review request here.
       </p>
     );
   } else if (pendingUnits > 0) {
@@ -153,12 +155,19 @@ export default function LetterPanel({
         (tap "Use … units" or "It's 1 unit"), so the letter compares {pendingUnits === 1 ? "it" : "them"} correctly.
       </p>
     );
+  } else if (checkedCount === 0) {
+    intro = (
+      <p className="mt-2 text-sm text-ink-soft">
+        We couldn't check any of these charges, so we can't tell whether any are 2× or more of the CMS reference rate,
+        which is where we start drafting a letter. That isn't a verdict on the bill.
+      </p>
+    );
   } else if (!canGenerate) {
     intro = (
       <p className="mt-2 text-sm text-ink-soft">
         None of the charges we could check are 2× or more of the CMS reference rate, which is where we start drafting a
         letter: commercial prices commonly run around twice Medicare, so a smaller gap isn't much of an argument. That
-        isn't a verdict on the bill as a whole: anything marked Unverified wasn't checked at all.
+        isn't a verdict on the bill as a whole{unverifiedCount > 0 && ": anything marked Unverified wasn't checked at all"}.
       </p>
     );
   }
