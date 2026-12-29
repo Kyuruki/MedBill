@@ -4,17 +4,33 @@ import Header from "./components/Header.jsx";
 import Footer from "./components/Footer.jsx";
 import Seo from "./components/Seo.jsx";
 import Home from "./pages/Home.jsx";
+import { Button } from "./components/ui.jsx";
 import { pageTitle } from "./content.js";
 
 // Home (the landing route) is eager so the first paint has full content; lazy-loading
 // it would render a short fallback, then push the footer down on load (a big layout
 // shift). The rest are code-split.
-const HowItWorks = lazy(() => import("./pages/HowItWorks.jsx"));
-const Faq = lazy(() => import("./pages/Faq.jsx"));
-const Privacy = lazy(() => import("./pages/Privacy.jsx"));
-const About = lazy(() => import("./pages/About.jsx"));
-const Analyzer = lazy(() => import("./pages/Analyzer.jsx"));
-const NotFound = lazy(() => import("./pages/NotFound.jsx"));
+// Going offline, or a new version of the site, can stop a page's code from loading. Without the catch
+// React would then take everything off the screen.
+const page = (load) => lazy(() => load().catch(() => ({ default: PageNotLoaded })));
+const HowItWorks = page(() => import("./pages/HowItWorks.jsx"));
+const Faq = page(() => import("./pages/Faq.jsx"));
+const Privacy = page(() => import("./pages/Privacy.jsx"));
+const About = page(() => import("./pages/About.jsx"));
+const Analyzer = page(() => import("./pages/Analyzer.jsx"));
+const NotFound = page(() => import("./pages/NotFound.jsx"));
+
+function PageNotLoaded() {
+  return (
+    <div className="mx-auto flex min-h-[75svh] max-w-5xl flex-col items-center justify-center px-5 text-center" role="alert">
+      <h1 className="text-3xl font-semibold tracking-tight text-ink">This page didn't load</h1>
+      <p className="mt-3 text-ink-soft">Check your connection, then reload the page.</p>
+      <Button type="button" onClick={() => window.location.reload()} className="mt-6">
+        Reload the page
+      </Button>
+    </div>
+  );
+}
 
 function PageFallback() {
   // Reserve most of the viewport so a lazy route swapping in doesn't jump the footer.

@@ -18,8 +18,13 @@ const ACCEPTED_TYPES = ["image/png", "image/jpeg", "application/pdf"];
 const WRONG_TYPE_MESSAGE = "That file type isn't supported. Upload a PNG or JPEG photo, or a PDF, of your itemized bill.";
 const EMPTY_MESSAGE = "That file is empty (0 bytes), so there is nothing to read. Save or download the bill again, then choose it.";
 const NETWORK_MESSAGE = "We couldn't reach the server. Check your connection and try again.";
+const LATE_MESSAGE = "The server didn't answer in time. Check your connection and try again.";
+const UNREADABLE_MESSAGE =
+  "We can't open that file any more. It may have been changed, moved or deleted since you chose it. Choose it again.";
 // Modal scales to zero, so the first request after a quiet spell waits for a container.
 const SLOW_AFTER_MS = 8000;
+// Vercel ends every request at 120 s, so by now the connection has been lost without a word.
+const GIVE_UP_AFTER_MS = 150_000;
 // The end of the usual time the letter's wait message gives.
 const LETTER_SLOW_AFTER_MS = 15000;
 // Matches backend LETTER_MIN_MULTIPLE: the letter argues only "Above reference" and up.
@@ -103,6 +108,36 @@ async function readError(response, fallback) {
   const wait = response.status === 429 ? waitText(response.headers.get("Retry-After")) : null;
   return userError(wait ? `${message} You can try again in ${wait}. (Limits are per network, so others on your Wi-Fi count too.)` : message);
 }
+
+// Sends a request and gives back its answer. `uploadBytes` allows time for a file on a slow line (16 KB a second).
+async function ask(url, options, fallback, uploadBytes = 0) {
+  const controller = new AbortController();
+  // A phone that was asleep runs its overdue timers on waking, maybe with the answer already in, so
+  // allow a few more seconds then.
+  let timer = setTimeout(() => {
+    timer = setTimeout(() => controller.abort(), 5000);
+  }, GIVE_UP_AFTER_MS + uploadBytes / 16);
+  try {
+    const response = await fetch(url, { method: "POST", ...options, signal: controller.signal });
+    if (!response.ok) throw await readError(response, fallback);
+    return await response.json();
+  } catch (err) {
+    throw controller.signal.aborted ? userError(LATE_MESSAGE) : err;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+// An answer cut short on its way can still arrive as a success, without its results. That says
+// nothing about the bill, so it mustn't look like one with no billing lines.
+async function askForResults(url, options, fallback, uploadBytes) {
+  const data = await ask(url, options, fallback, uploadBytes);
+  if (!Array.isArray(data?.line_items)) throw userError(fallback);
+  return data;
+}
+
+// The browser won't send a file that changed after it was chosen, and says only that the request failed.
+const canRead = (file) => file.slice(0, 1).arrayBuffer().then(() => true, () => false);
 
 // Browsers hide a file's path, so this is the closest to knowing it's the same one. Saving a file
 // again changes its time, so an edited bill counts as different.
@@ -362,16 +397,15 @@ export default function Analyzer() {
     try {
       const formData = new FormData();
       formData.append("file", file);
-      const response = await fetch("/api/analyze", { method: "POST", body: formData });
-      if (!response.ok) throw await readError(response, "We couldn't analyze this bill. Please try again.");
-      const data = await response.json();
+      const data = await askForResults("/api/analyze", { body: formData }, "We couldn't analyze this bill. Please try again.", file.size);
       if (request !== resultRequest.current) return;
       clearResults();
       setResult({ ...data, id: request });
       setSource("scan");
     } catch (err) {
+      const readable = !(err instanceof TypeError) || (await canRead(file));
       if (request !== resultRequest.current) return;
-      showError(errorText(err, "We couldn't analyze this bill. Please try again."), "analyze");
+      showError(readable ? errorText(err, "We couldn't analyze this bill. Please try again.") : UNREADABLE_MESSAGE, "analyze");
       setAnalyzing(false);
     }
   }
@@ -419,13 +453,11 @@ export default function Analyzer() {
     setLookingUp(true);
     const request = resultRequest.current;
     try {
-      const response = await fetch("/api/lookup", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ line_items: items }),
-      });
-      if (!response.ok) throw await readError(response, "We couldn't check those codes. Please try again.");
-      const data = await response.json();
+      const data = await askForResults(
+        "/api/lookup",
+        { headers: { "Content-Type": "application/json" }, body: JSON.stringify({ line_items: items }) },
+        "We couldn't check those codes. Please try again.",
+      );
       if (request !== resultRequest.current) return;
       setFile(null);
       clearResults();
@@ -451,20 +483,21 @@ export default function Analyzer() {
     setLetterError(null);
     // Any letter already on screen stays until a new one arrives, so a failed redraft loses nothing.
     try {
-      const response = await fetch("/api/generate-letter", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          line_items: forLetter.lines,
-          source: source === "manual" ? "manual" : "scan",
-          letter_date: localToday(),
-          ...sentDetails,
-        }),
-      });
-      if (!response.ok) throw await readError(response, "We couldn't generate the letter. Please try again.");
-      const data = await response.json();
+      const data = await ask(
+        "/api/generate-letter",
+        {
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            line_items: forLetter.lines,
+            source: source === "manual" ? "manual" : "scan",
+            letter_date: localToday(),
+            ...sentDetails,
+          }),
+        },
+        "We couldn't generate the letter. Please try again.",
+      );
       if (request !== letterRequest.current) return;
-      if (data.letter) {
+      if (data?.letter) {
         setLetter(data.letter);
         const lacks = missingFromLetter(data.letter, forLetter.lines);
         setLetterBasis({ ...basis, letter: data.letter, missing: lacks });
@@ -473,7 +506,7 @@ export default function Analyzer() {
             ? `Your letter is ready. It doesn't seem to include ${missingText(lacks)}. Check it before you send it.`
             : "Your letter is ready.",
         );
-      } else failLetter(data.message || "No letter was generated.");
+      } else failLetter(data?.message || "We couldn't generate the letter. Please try again.");
     } catch (err) {
       if (request === letterRequest.current) failLetter(errorText(err, "We couldn't generate the letter. Please try again."));
     } finally {

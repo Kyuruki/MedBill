@@ -51,8 +51,10 @@ stack traces, paths, or secrets are ever returned to the client.
 
 ### `POST /api/generate-letter` → Modal `generate_letter`
 - Request: JSON `{ line_items, patient_name?, provider_name?, account_no?, statement_date?,
-  letter_date? }`. `letter_date` is today where the person is (`YYYY-MM-DD`); the backend uses it only
-  if it is within a day of its own date.
+  source?, letter_date? }`. `source` says how the charges were entered: `manual` if typed in, and
+  anything else is sent on as `scan`. It applies to the whole letter, not to a line.
+  `letter_date` is today where the person is (`YYYY-MM-DD`); the backend uses it only if it is
+  within a day of its own date.
   The proxy whitelists fields (line items reduced to `code`, `charged` and `units`, if
   given) and forwards with `X-Proxy-Secret` + `X-Client-IP`.
 - **Server-side re-verification:** the backend ignores client-supplied rates and re-derives
@@ -150,8 +152,8 @@ The OCR-derived and client-supplied text is **untrusted input**. The letter endp
 - **No accounts, no history, no tracking profile.** IPs are used transiently for rate
   limiting only and are not tied to bill contents.
 - **Third party:** generating a dispute letter sends verified overcharge details (codes,
-  charged amounts, units, CMS reference rates), the letter's date and the names, account number
-  and statement date the user enters to Anthropic's Claude API. **The bill image is never sent.**
+  charged amounts, units, CMS reference rates), whether they were read from a scan or typed in, the
+  letter's date and the names, account number and statement date the user enters to Anthropic's Claude API. **The bill image is never sent.**
   This is disclosed on the Privacy page; users can stop after the results table.
 - **Reference data** (`fee_schedule`, `clfs_fee_schedule`) is read-only and contains no
   personal data.
