@@ -71,6 +71,12 @@ function linesForLetter(lineItems) {
   };
 }
 
+// Today where the person is, as YYYY-MM-DD. The server's clock is on UTC, already tomorrow in a US evening.
+function localToday() {
+  const now = new Date();
+  return [now.getFullYear(), now.getMonth() + 1, now.getDate()].map((n) => String(n).padStart(2, "0")).join("-");
+}
+
 // Errors we wrote are safe to show; anything else (a TypeError from fetch, a JSON
 // SyntaxError) is browser text the user can't act on.
 const userError = (message) => Object.assign(new Error(message), { forUser: true });
@@ -443,6 +449,7 @@ export default function Analyzer() {
         body: JSON.stringify({
           line_items: forLetter.lines,
           source: source === "manual" ? "manual" : "scan",
+          letter_date: localToday(),
           ...sentDetails,
         }),
       });

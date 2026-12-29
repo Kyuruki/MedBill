@@ -912,6 +912,31 @@ test("a new bill starts with an empty letter form; redrafting the same bill keep
   for (const f of fields) await expect(page.getByLabel(f)).toHaveValue("");
 });
 
+test.describe("late in the evening in the US", () => {
+  test.use({ timezoneId: "America/Los_Angeles" });
+  test("the letter is sent the person's date, not tomorrow's", async ({ page }) => {
+    await page.clock.setFixedTime(new Date("2026-03-05T05:30:00Z")); // 9:30 pm on March 4 there
+    mockApi(page, "analyze", { json: ANALYZE_OK });
+    const letterCalls = mockApi(page, "generate-letter", { json: { status: "ok", letter: "Dear Billing Office," } });
+    await upload(page);
+    await page.getByRole("button", { name: "Analyze bill" }).click();
+    await draftLetter(page);
+    await expect(page.getByLabel("Generated dispute letter")).toBeVisible();
+    expect(letterCalls[0].postDataJSON().letter_date).toBe("2026-03-04");
+  });
+});
+
+test("letter details stop at the length the letter can use, where the person can see it", async ({ page }) => {
+  mockApi(page, "analyze", { json: ANALYZE_OK });
+  await upload(page);
+  await page.getByRole("button", { name: "Analyze bill" }).click();
+  for (const f of ["Your name", "Provider name", "Account number", "Statement date"]) {
+    await page.getByLabel(f).focus();
+    await page.keyboard.insertText("x".repeat(205));
+    await expect(page.getByLabel(f)).toHaveValue("x".repeat(200));
+  }
+});
+
 test("a letter that arrives after switching bills is dropped", async ({ page }) => {
   mockApi(page, "analyze", { json: ANALYZE_OK });
   let answer;

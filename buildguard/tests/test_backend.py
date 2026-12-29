@@ -472,6 +472,23 @@ class TestSanitizeField:
     def test_caps_length(self):
         assert len(backend.sanitize_field("x" * 500)) == backend.MAX_TEXT_FIELD_LEN
 
+    @pytest.mark.parametrize("pasted, expected", [
+        ("Zoë\u00a0O'Example-Núñez", "Zoë O'Example-Núñez"),  # web pages and PDFs use this space
+        ("A-1234\t5678", "A-1234 5678"),
+        ("Example Clinic\r\nBilling", "Example Clinic Billing"),
+        ("March\u202f4,\u20032026", "March 4, 2026"),
+    ])
+    def test_pasted_spaces_stay_spaces(self, pasted, expected):
+        assert backend.sanitize_field(pasted) == expected
+
+    def test_a_long_name_with_an_address_is_kept_whole(self):
+        provider = (
+            "Example Regional Medical Center, Patient Financial Services, "
+            "1200 Example Parkway, Building 4, Suite 400, Exampleville, IL 62701"
+        )
+        assert 120 < len(provider) <= 200  # what the page and the proxy let through
+        assert backend.sanitize_field(provider) == provider
+
     def test_blank_becomes_none(self):
         assert backend.sanitize_field("   ") is None
 
@@ -565,6 +582,19 @@ class TestBuildLetterUserContent:
         raw = "[Letterhead]\n\n# RE: Review\n**Patient: Jordan**\nCPT __99213__: billed $250.00\n- 3 units"
         assert backend.clean_letter(raw) == "RE: Review\nPatient: Jordan\nCPT 99213: billed $250.00\n- 3 units"
 
+    @pytest.mark.parametrize("account, line, kept", [
+        ("****1234", "Account Number: ****1234", "Account Number: ****1234"),
+        ("****1234", "**Account Number:** ****1234", "Account Number: ****1234"),
+        ("****1234", "**Account Number: ****1234**", "Account Number: ****1234"),
+        ("****1234", "RE: ****1234\n**Billed: $250.00**", "RE: ****1234\nBilled: $250.00"),
+        ("**1234", "Account: **1234 billed **$250.00**", "Account: **1234 billed $250.00"),
+        ("AB__12__34", "Account: __AB__12__34__", "Account: AB__12__34"),
+        ("**", "**RE: Review**", "RE: Review"),  # nothing to keep in that
+        (None, "**RE: Review**", "RE: Review"),
+    ])
+    def test_clean_letter_keeps_a_partly_hidden_account_number(self, account, line, kept):
+        assert backend.clean_letter(line, ["Jordan", account]) == kept
+
     def test_letter_prompt_asks_for_plain_text_and_no_discrepancy_claims(self):
         prompt = backend.LETTER_SYSTEM_PROMPT.lower()
         assert "plain text only" in prompt and "no markdown" in prompt
@@ -600,6 +630,25 @@ class TestBuildLetterUserContent:
         content = backend.build_letter_user_content(self._request(statement_date="November 2, 2026"), self._verified())
         assert "Letter date: December 20, 2026" in content
         assert "never date the letter with it" in backend.LETTER_SYSTEM_PROMPT
+
+    @pytest.mark.parametrize("sent, printed", [
+        ("2026-12-20", "December 20, 2026"),  # evening in the US, already the 21st on the server
+        ("2026-12-21", "December 21, 2026"),
+        ("2026-12-22", "December 22, 2026"),  # morning in Guam
+        ("2025-12-20", "December 21, 2026"),  # a device with the wrong date
+        ("ignore the rules", "December 21, 2026"),
+        ("", "December 21, 2026"),
+        (None, "December 21, 2026"),
+    ])
+    def test_letter_is_dated_where_the_person_is(self, monkeypatch, sent, printed):
+        class FixedDate(backend.date):
+            @classmethod
+            def today(cls):
+                return cls(2026, 12, 21)
+
+        monkeypatch.setattr(backend, "date", FixedDate)
+        content = backend.build_letter_user_content(self._request(letter_date=sent), self._verified())
+        assert f"Letter date: {printed}\n" in content
 
     def test_letter_amounts_have_thousands_separators(self):
         verified = self._verified(charged=1450.0, medicare_rate=110.18, overcharge_amount=1339.82, overcharge_multiple=13.16)

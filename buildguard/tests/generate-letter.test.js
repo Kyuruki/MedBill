@@ -128,6 +128,14 @@ describe("POST /api/generate-letter", () => {
     expect(payload.source).toBe("manual");
   });
 
+  it("forwards the person's date, and nothing written another way", async () => {
+    for (const [sent, forwarded] of [["2026-12-20", "2026-12-20"], ["December 20", undefined], [20261220, undefined]]) {
+      fetch.mockClear();
+      await handler(fakeReq({ ...VALID_BODY, letter_date: sent }), fakeRes());
+      expect(JSON.parse(fetch.mock.calls[0][1].body).letter_date).toBe(forwarded);
+    }
+  });
+
   it("propagates the upstream status and body", async () => {
     fetch.mockResolvedValueOnce({ status: 429, json: async () => ({ detail: "Rate limit exceeded." }) });
     const res = fakeRes();
