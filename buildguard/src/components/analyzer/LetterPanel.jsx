@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react";
+import { missingText } from "../../letterCheck.js";
 import { Button, Callout } from "../ui.jsx";
 
 const FIELDS = [
@@ -12,6 +13,7 @@ const MAX_FIELD_LENGTH = 200; // the proxy and backend cap
 
 function Field({ label, hint, value, onChange, autoComplete = "off" }) {
   const id = useId();
+  const full = value.length >= MAX_FIELD_LENGTH;
   return (
     <div>
       <label htmlFor={id} className="mb-1.5 block text-sm font-medium text-ink">
@@ -24,12 +26,23 @@ function Field({ label, hint, value, onChange, autoComplete = "off" }) {
         placeholder={hint}
         maxLength={MAX_FIELD_LENGTH}
         onChange={(e) => onChange(e.target.value)}
+        aria-describedby={full ? `${id}-full` : undefined}
         className="w-full rounded-lg border border-line bg-paper px-3 py-2.5 text-ink placeholder:text-muted focus-visible:border-brand-500"
         autoComplete={autoComplete}
       />
+      {/* The browser cuts off longer text without a word. Always rendered, so it's announced. */}
+      <p id={`${id}-full`} aria-live="polite" className="mt-1.5 text-xs text-ink-soft empty:mt-0">
+        {full && `This box is full (${MAX_FIELD_LENGTH} characters), so check that nothing was cut off.`}
+      </p>
     </div>
   );
 }
+
+const MissingNote = ({ text, className }) => (
+  <span className={className}>
+    It doesn't seem to include {text}. Correct it or draft it again before you send it.
+  </span>
+);
 
 export default function LetterPanel({
   canGenerate,
@@ -44,11 +57,13 @@ export default function LetterPanel({
   loading,
   wait, // how long drafting takes, shown while loading
   letter,
-  drafted, // the latest draft, a new object each time; drafted.letter is its unedited text
+  drafted, // the latest draft, a new object each time; drafted.letter is its unedited text, drafted.missing what it lacked
+  missing = "", // names what the draft lacked and the letter still does
   onLetterChange,
   error,
 }) {
   const letterRef = useRef(null);
+  const noteRef = useRef(null); // the note about what the letter lacks, if there is one
   const draftRef = useRef(null); // whichever draft button is showing
   const errorRef = useRef(null);
   const flashTimer = useRef(null);
@@ -63,9 +78,12 @@ export default function LetterPanel({
   const stillWaiting = () => [draftRef.current, document.body].includes(document.activeElement);
 
   // Focus the letter when one arrives (not on every keystroke while editing it), so
-  // keyboard/AT users land on it, unless they moved on to something else.
+  // keyboard/AT users land on it, unless they moved on to something else. A note above it comes
+  // to the top of the screen: on a small phone a long one would end up under the header.
   useEffect(() => {
-    if (drafted && stillWaiting()) letterRef.current?.focus();
+    if (!drafted || !stillWaiting()) return;
+    letterRef.current?.focus({ preventScroll: !!noteRef.current });
+    noteRef.current?.scrollIntoView();
   }, [drafted]);
 
   // The error shows below the button, so on a phone it can land off screen. Bring it up
@@ -249,6 +267,19 @@ export default function LetterPanel({
               {copyMsg}
             </span>
           </div>
+          {/* Next to the letter, so it's on screen when a phone scrolls to a new one. Announced with the
+              letter's arrival, so not again here. It keeps its space as things are put right, so the
+              letter doesn't move while it's being corrected. */}
+          {drafted?.missing.length > 0 && (
+            <div ref={noteRef} className={`mb-2 max-w-2xl scroll-mt-20 print:hidden ${missing ? "" : "invisible"}`}>
+              <Callout tone="warn" title="Something may be missing from this letter">
+                <span className="grid *:[grid-area:1/1]">
+                  <MissingNote text={missingText(drafted.missing)} className="invisible" />
+                  {missing && <MissingNote text={missing} />}
+                </span>
+              </Callout>
+            </div>
+          )}
           <textarea
             ref={letterRef}
             aria-label="Generated dispute letter"

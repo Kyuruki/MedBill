@@ -6,6 +6,7 @@ import ResultsTable from "../components/analyzer/ResultsTable.jsx";
 import LetterPanel from "../components/analyzer/LetterPanel.jsx";
 import ManualEntry from "../components/analyzer/ManualEntry.jsx";
 import { DISCLAIMER, SAMPLE_ROWS } from "../content.js";
+import { missingFromLetter, missingText } from "../letterCheck.js";
 
 // Vercel rejects request bodies over 4.5 MB before our function runs, so this one is a
 // plain-text platform error, not our JSON — parsing it as JSON is why oversized uploads
@@ -159,7 +160,7 @@ export default function Analyzer() {
   const [letterError, setLetterError] = useState(null);
   const [letterNews, setLetterNews] = useState(""); // what screen readers are told of the last draft, until the next request
   const [letter, setLetter] = useState(null);
-  const [letterBasis, setLetterBasis] = useState(null); // the latest draft: its text, and the lines and details it came from
+  const [letterBasis, setLetterBasis] = useState(null); // the latest draft: its text, the lines and details it came from, and which of those lines it lacks
   // Goes up whenever the results are cleared, so a late reply never shows under another file or sample.
   const resultRequest = useRef(0);
   const letterRequest = useRef(0); // goes up with each draft or new bill, so a late reply is dropped
@@ -204,6 +205,13 @@ export default function Analyzer() {
   let outdated = null;
   if (letterBasis && letterBasis.lines !== basis.lines) outdated = "units";
   else if (letterBasis && letterBasis.details !== basis.details) outdated = "details";
+  // What the draft lacked and the letter, as edited, still does. A line whose units now take it out
+  // of the letter no longer has to be there.
+  const missing = missingText(
+    missingFromLetter(letter ?? "", letterBasis?.missing ?? []).filter((m) =>
+      forLetter.lines.some((li) => li.code === m.code && li.charged === m.charged),
+    ),
+  );
 
   // On a phone the results render a full screen below the button: bring them into
   // view and put focus on their heading so keyboard/AT users land there too. Someone typing
@@ -458,8 +466,13 @@ export default function Analyzer() {
       if (request !== letterRequest.current) return;
       if (data.letter) {
         setLetter(data.letter);
-        setLetterBasis({ ...basis, letter: data.letter });
-        setLetterNews("Your letter is ready.");
+        const lacks = missingFromLetter(data.letter, forLetter.lines);
+        setLetterBasis({ ...basis, letter: data.letter, missing: lacks });
+        setLetterNews(
+          lacks.length
+            ? `Your letter is ready. It doesn't seem to include ${missingText(lacks)}. Check it before you send it.`
+            : "Your letter is ready.",
+        );
       } else failLetter(data.message || "No letter was generated.");
     } catch (err) {
       if (request === letterRequest.current) failLetter(errorText(err, "We couldn't generate the letter. Please try again."));
@@ -663,6 +676,7 @@ export default function Analyzer() {
               wait={letterWait}
               letter={letter}
               drafted={letterBasis}
+              missing={missing}
               onLetterChange={setLetter}
               error={letterError}
             />

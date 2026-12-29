@@ -54,7 +54,7 @@ async function askForLetter(page) {
     told,
     letters,
     scans,
-    succeed: () => letters.at(-1).fulfill({ json: { status: "ok", letter: "Dear Billing Office," } }),
+    succeed: () => letters.at(-1).fulfill({ json: { status: "ok", letter: "Dear Billing Office,\n\nCPT 70450: billed $1,450.00." } }),
     fail: () => letters.at(-1).fulfill({ status: 500, json: { detail: "The letter service is busy." } }),
   };
 }

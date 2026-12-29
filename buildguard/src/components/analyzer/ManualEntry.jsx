@@ -4,6 +4,8 @@ import { Button } from "../ui.jsx";
 const MAX_ROWS = 50; // the proxy and backend cap
 const MAX_UNITS = 999;
 const MAX_CHARGED = 10_000_000;
+// Which line it is goes in front where it's shown, since removing a line renumbers the rest.
+const OVER_LIMIT = `is over the limit of $${MAX_CHARGED.toLocaleString("en-US")} a line. Check the amount.`;
 const blankRow = () => ({ id: crypto.randomUUID(), code: "", charged: "", units: "1" });
 
 // "$1,450.00" and "1450" both mean 1450. Returns null when it isn't a usable amount.
@@ -12,7 +14,7 @@ function parseMoney(text) {
   const cleaned = text.trim().replace(/^\$\s*/, "");
   if (!/^(\d+|\d{1,3}(,\d{3})+)(\.\d{1,2})?$/.test(cleaned)) return null;
   const n = Number(cleaned.replaceAll(",", ""));
-  return n > 0 && n <= MAX_CHARGED ? n : null;
+  return n > 0 ? n : null;
 }
 
 // The server only takes 5 digits, so say what to do with a modifier (99213-25) or letters (J1100).
@@ -27,7 +29,9 @@ function validate(row) {
   const errors = {};
   const badCode = codeError(row.code.trim());
   if (badCode) errors.code = badCode;
-  if (parseMoney(row.charged) == null) errors.charged = "Enter the amount charged, e.g. 250.00.";
+  const charged = parseMoney(row.charged);
+  if (charged == null) errors.charged = "Enter the amount charged, e.g. 250.00.";
+  else if (charged > MAX_CHARGED) errors.charged = OVER_LIMIT;
   const units = Number(row.units);
   if (!Number.isInteger(units) || units < 1 || units > MAX_UNITS) errors.units = `Units must be a whole number from 1 to ${MAX_UNITS}.`;
   return errors;
@@ -122,7 +126,11 @@ export default function ManualEntry({ onSubmit, onEdit, submitting }) {
               label="Amount charged"
               value={r.charged}
               onChange={(v) => update(r.id, "charged", v)}
-              error={errors[r.id]?.charged}
+              error={
+                errors[r.id]?.charged === OVER_LIMIT
+                  ? `${rows.length > 1 ? `Line ${i + 1}` : "This line"} ${OVER_LIMIT}`
+                  : errors[r.id]?.charged
+              }
               inputMode="decimal"
               placeholder="e.g. 250.00"
               className="min-w-32 flex-1"
