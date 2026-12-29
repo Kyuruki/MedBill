@@ -33,6 +33,10 @@ async function open(page) {
   await page.goto("/analyze");
 }
 
+// Playwright scrolls to what it presses, and the page animates that. Pressing while it's still moving
+// would carry the page on past where the refusal puts it, so bring the upload box up beforehand.
+const bringUp = (page) => zone(page).evaluate((el) => el.scrollIntoView({ block: "center", behavior: "instant" }));
+
 // Opens the real file picker with `how`, then picks `file` in it.
 async function pick(page, how, file) {
   const chooser = page.waitForEvent("filechooser");
@@ -77,6 +81,7 @@ for (const size of SIZES) {
     ]) {
       test(`a refused file ${how} says so in view, and focus stays put`, async ({ page }) => {
         await open(page);
+        await bringUp(page);
         await picker(page).focus(); // where the browser leaves it once the picker closes
         await refuse(page);
         await expect(refusal(page)).toBeVisible();
