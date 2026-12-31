@@ -129,7 +129,8 @@ describe("ResultsTable status bands", () => {
     );
     expect(html).toContain("What the labels mean");
     expect(html).toContain("under 2×");
-    expect(html).toContain("2× to 5×");
+    expect(html).not.toContain("2× to 5×");
+    expect(html).toContain("2× to under 5×");
     expect(html).toContain("5× or more");
   });
 
