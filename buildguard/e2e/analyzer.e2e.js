@@ -2238,7 +2238,7 @@ test("the Units box focused by keyboard is clear of the header after its suggest
   await upload(page);
   await page.getByRole("button", { name: "Analyze bill" }).click();
   const table = page.getByRole("region", { name: /Line items compared/ });
-  const box = table.getByLabel("Units for 70450");
+  const box = table.getByLabel("Units for 70450", { exact: true });
   await table.getByRole("button", { name: "Use 3 units" }).focus();
   // On screen now, but the line gets shorter once the suggestion goes, and the box moves up.
   await box.evaluate((b) => window.scrollBy(0, b.getBoundingClientRect().top - 85));
