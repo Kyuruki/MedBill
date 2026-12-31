@@ -5,6 +5,8 @@ import { codeKind } from "../../content.js";
 
 const USD = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
 const money = (n) => USD.format(Number(n || 0));
+const TIMES = new Intl.NumberFormat("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const times = (n) => `${TIMES.format(n)}×`;
 
 const STATUS = {
   far: { label: "Far above reference", cls: "bg-flag-bg text-flag" },
@@ -30,7 +32,7 @@ function StatusBadge({ status }) {
   );
 }
 
-// Commercial rates commonly run 2-3x Medicare and that is ordinary and lawful, so
+// Commercial rates average about 2 to 2.5x Medicare and that is ordinary and lawful, so
 // "above the reference rate" is not by itself a finding. The bands mark where a charge
 // stops being ordinary: ~2x is the usual reasonable-charge line, 5x and up is an outlier.
 function rowStatus(li) {
@@ -46,7 +48,7 @@ function rowStatus(li) {
 
 // Shows the line's units; while what's typed isn't a valid count it shows that text
 // with an error, and the line keeps its last valid units. Leaving the box reverts it.
-function UnitsInput({ li, onUnits, label }) {
+function UnitsInput({ li, onUnits, onHalfTyped, label }) {
   const [draft, setDraft] = useState(null);
   // A press elsewhere leaves the box at once. Closing up the error's space before the mouse button
   // or finger lifts would move the button being pressed, and the press would be lost.
@@ -81,10 +83,17 @@ function UnitsInput({ li, onUnits, label }) {
           const n = Number(e.target.value);
           if (e.target.value !== "" && Number.isInteger(n) && n >= 1 && n <= 999) {
             setDraft(null);
+            onHalfTyped(false);
             onUnits(li.index, n);
-          } else setDraft(e.target.value);
+          } else {
+            setDraft(e.target.value);
+            onHalfTyped(true);
+          }
         }}
-        onBlur={() => setDraft(null)}
+        onBlur={() => {
+          setDraft(null);
+          onHalfTyped(false);
+        }}
         // Browsers step a focused number box on scroll, which would change the units unnoticed.
         onWheel={(e) => e.currentTarget.blur()}
         className={`tnums w-16 rounded-md border bg-paper px-2 py-1 text-right font-mono text-sm text-ink focus-visible:border-brand-500 ${draft !== null ? "border-flag print:absolute print:opacity-0" : "border-line"}`}
@@ -109,7 +118,7 @@ function UnitsInput({ li, onUnits, label }) {
 // person checks their bill and applies it with one tap.
 const HINT_BUTTON = "font-medium text-brand-700 underline underline-offset-2 hover:text-brand-900";
 
-function UnitsHint({ li, onUnits }) {
+function UnitsHint({ li, name, onUnits }) {
   if (!onUnits || !li.units_hint || li.units_confirmed || !li.found_in_fee_schedule) return null;
   const confirm = (e, units) => {
     // These buttons go once pressed. From the keyboard (no click count), move focus to the line's
@@ -122,16 +131,18 @@ function UnitsHint({ li, onUnits }) {
     const header = document.querySelector("header").getBoundingClientRect().bottom;
     if (box.getBoundingClientRect().top < header + 8) box.scrollIntoView({ block: "center" });
   };
+  // The button's own words name it, unless another line has the same code and so the same buttons.
+  const label = (text) => (name === li.code ? undefined : `${text} for ${name}`);
   return (
     <div className="mt-2 rounded-md bg-warn-bg px-3 py-2 font-sans text-sm text-ink">
       <p>
-        Your bill may show {li.units_hint} units on this line. The figures above are for 1 unit until you confirm.
+        Your bill may show {li.units_hint} units on this line. This line's figures are for 1 unit until you confirm.
       </p>
       <p className="mt-1 flex flex-wrap gap-x-4 gap-y-1 print:hidden">
-        <button type="button" onClick={(e) => confirm(e, li.units_hint)} className={HINT_BUTTON}>
+        <button type="button" aria-label={label(`Use ${li.units_hint} units`)} onClick={(e) => confirm(e, li.units_hint)} className={HINT_BUTTON}>
           Use {li.units_hint} units
         </button>
-        <button type="button" onClick={(e) => confirm(e, 1)} className={HINT_BUTTON}>
+        <button type="button" aria-label={label("It's 1 unit")} onClick={(e) => confirm(e, 1)} className={HINT_BUTTON}>
           It's 1 unit
         </button>
       </p>
@@ -152,7 +163,7 @@ function UnverifiedNote({ li }) {
 const LEGEND = [
   ["check", "your bill may show several units on this line; confirm them to see its real comparison."],
   ["near", "under 2×. Below what private insurers typically pay (about 2 to 2.5× Medicare on average)."],
-  ["above", "2× to 5×. Around or above typical private prices; reasonable to ask about."],
+  ["above", "2× to under 5×. Around or above typical private prices; reasonable to ask about."],
   ["far", "5× or more. An outlier worth questioning."],
   ["unverified", "no Medicare rate we can fairly compare it with, so not checked."],
 ];
@@ -183,7 +194,53 @@ const perUnitNote = (li) =>
     </span>
   ) : null;
 
-const multipleText = (li) => (li.overcharge_multiple != null ? `${li.overcharge_multiple.toFixed(2)}×` : null);
+const multipleText = (li) => (li.overcharge_multiple != null ? times(li.overcharge_multiple) : null);
+
+// What to call a line where only its code would be read out. A code that's on the bill more than once
+// takes its charge too, and which of them it is if that's the same as well.
+function lineName(lineItems, index) {
+  const { code, charged } = lineItems[index];
+  const sameCode = lineItems.filter((li) => li.code === code);
+  if (sameCode.length === 1) return code;
+  const name = `${code} charged ${money(charged)}`;
+  const alike = sameCode.filter((li) => li.charged === charged);
+  return alike.length === 1 ? name : `${name}, line ${alike.indexOf(lineItems[index]) + 1} of ${alike.length}`;
+}
+
+const SETTLED_MS = 1500; // a pause this long means they've finished typing
+
+// For screen readers: how each line whose units were changed compares now, told once they settle.
+function useUnitsNews(lineItems, onUnits) {
+  const [changed, setChanged] = useState([]); // the lines not told yet, with their units and confirmation before editing
+  const [halfTyped, setHalfTyped] = useState(false); // a box holds something that isn't a count yet
+  const [news, setNews] = useState("");
+  useEffect(() => {
+    if (!changed.length || halfTyped) return;
+    const t = setTimeout(() => {
+      const told = changed
+        .filter(({ index, units, check }) => {
+          const li = lineItems[index];
+          return (li.units || 1) !== units || (rowStatus(li) === "check") !== check;
+        })
+        .map(({ index }) => {
+          const li = lineItems[index];
+          const units = li.units === 1 ? "1 unit" : `${li.units} units`;
+          return `${lineName(lineItems, index)}, ${units}: ${multipleText(li)} the reference rate, ${STATUS[rowStatus(li)].label}.`;
+        });
+      if (told.length) setNews(told.join(" "));
+      setChanged([]);
+    }, SETTLED_MS);
+    return () => clearTimeout(t);
+  }, [changed, halfTyped, lineItems]);
+  const change = (index, units) => {
+    const li = lineItems[index];
+    const before = { index, units: li.units || 1, check: rowStatus(li) === "check" };
+    // Keep how each line stood before its first edit in this spell; move it to the end so the wait starts again.
+    setChanged((c) => [...c.filter((entry) => entry.index !== index), c.find((entry) => entry.index === index) ?? before]);
+    onUnits(index, units);
+  };
+  return { news, onUnits: onUnits && change, onHalfTyped: setHalfTyped };
+}
 
 function Stat({ label, value, note, tone = "ink", mark = false }) {
   const tones = { ink: "text-ink", flag: "text-flag" };
@@ -225,27 +282,32 @@ function EmptyState({ onRetry, onManual }) {
   );
 }
 
-export default function ResultsTable({ lineItems, summary, onRetry, onManual, onUnits }) {
+export default function ResultsTable({ lineItems, summary, onRetry, onManual, onUnits: setUnits }) {
+  const { news, onUnits, onHalfTyped } = useUnitsNews(lineItems, setUnits);
   if (!lineItems.length) return <EmptyState onRetry={onRetry} onManual={onManual} />;
 
   const { pendingCount } = summary;
   const leftOut = pendingCount > 0 && `not counting the ${pendingCount === 1 ? "line" : `${pendingCount} lines`} marked Check units`;
   // Bill order, so each line is easy to find on the paper bill; the summary names the top one.
-  const rows = lineItems.map((li, index) => ({ li: { ...li, index }, status: rowStatus(li) }));
+  const rows = lineItems.map((li, index) => ({ li: { ...li, index }, name: lineName(lineItems, index), status: rowStatus(li) }));
   // Units only change the comparison for a checked code, so unverified lines get none.
-  const unitsCell = (li) => {
+  const unitsCell = (li, name) => {
     if (!li.found_in_fee_schedule) return <span className="text-muted">-</span>;
-    return onUnits ? <UnitsInput li={li} onUnits={onUnits} label={`Units for ${li.code}`} /> : <span>{li.units || 1}</span>;
+    if (!onUnits) return <span>{li.units || 1}</span>;
+    return <UnitsInput li={li} onUnits={onUnits} onHalfTyped={onHalfTyped} label={`Units for ${name}`} />;
   };
 
   return (
     <div className="space-y-6">
+      <p aria-live="polite" className="sr-only print:hidden">
+        {news}
+      </p>
       {/* Wrapping rather than fixed columns on phones, so a large amount takes the width it needs. */}
       <dl className="print:break-inside-avoid flex flex-wrap gap-x-6 gap-y-5 rounded-[var(--radius-card)] border border-line bg-paper-2 p-5 sm:grid sm:grid-cols-3">
         <Stat label="Total charged" value={money(summary.totalCharged)} />
         <Stat
           label="Highest vs. reference"
-          value={summary.maxMultiple != null ? `${summary.maxMultiple.toFixed(2)}×` : "-"}
+          value={summary.maxMultiple != null ? times(summary.maxMultiple) : "-"}
           note={[summary.maxCode && `code ${summary.maxCode}`, leftOut].filter(Boolean).join(", ")}
           tone={summary.maxMultiple >= 5 ? "flag" : "ink"}
           mark={summary.maxMultiple >= 2}
@@ -258,7 +320,7 @@ export default function ResultsTable({ lineItems, summary, onRetry, onManual, on
       {/* Phones: one card per line, so the multiple and status are visible without
           scrolling sideways. display:none keeps only one layout in the a11y tree. */}
       <ul aria-label="Line items compared to CMS Medicare reference rates" className="space-y-3 sm:hidden">
-        {rows.map(({ li, status }) => (
+        {rows.map(({ li, name, status }) => (
           <li
             key={li.index}
             className={`print:break-inside-avoid rounded-[var(--radius-card)] border p-4 ${status === "far" ? "border-flag/30 bg-flag-bg/40" : "border-line"}`}
@@ -290,10 +352,10 @@ export default function ResultsTable({ lineItems, summary, onRetry, onManual, on
             {li.found_in_fee_schedule && (
               <div className="mt-3 flex items-center gap-2 font-sans text-xs text-muted">
                 <span aria-hidden={onUnits ? "true" : undefined}>Units</span>
-                {unitsCell(li)}
+                {unitsCell(li, name)}
               </div>
             )}
-            <UnitsHint li={li} onUnits={onUnits} />
+            <UnitsHint li={li} name={name} onUnits={onUnits} />
             <UnverifiedNote li={li} />
           </li>
         ))}
@@ -322,13 +384,13 @@ export default function ResultsTable({ lineItems, summary, onRetry, onManual, on
             </tr>
           </thead>
           <tbody className="print:break-before-avoid tnums font-mono text-sm">
-            {rows.map(({ li, status }) => (
+            {rows.map(({ li, name, status }) => (
               <tr key={li.index} className={`print:break-inside-avoid ${status === "far" ? "bg-flag-bg/40" : ""}`}>
                 <th scope="row" className="border-t border-line px-4 py-3 font-semibold text-ink">
                   {li.code}
                   <Kind code={li.code} />
                 </th>
-                <td className="border-t border-line px-4 py-2 text-right">{unitsCell(li)}</td>
+                <td className="border-t border-line px-4 py-2 text-right">{unitsCell(li, name)}</td>
                 <td className="border-t border-line px-4 py-3 text-right text-ink">{money(li.charged)}</td>
                 <td className="border-t border-line px-4 py-3 text-right text-ink-soft">
                   {referenceText(li)}
@@ -343,7 +405,7 @@ export default function ResultsTable({ lineItems, summary, onRetry, onManual, on
                 </td>
                 <td className="border-t border-line px-4 py-3">
                   <StatusBadge status={status} />
-                  <UnitsHint li={li} onUnits={onUnits} />
+                  <UnitsHint li={li} name={name} onUnits={onUnits} />
                   <UnverifiedNote li={li} />
                 </td>
               </tr>

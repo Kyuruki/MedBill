@@ -69,6 +69,23 @@ describe("ResultsTable status bands", () => {
     expect(html).toContain("$12,345.60");
   });
 
+  it("a line to be confirmed says whose figures are for 1 unit, wherever they are on the screen", () => {
+    const html = renderToStaticMarkup(
+      <ResultsTable lineItems={[{ ...item("85025", 11), units_hint: 3 }]} summary={{ totalCharged: 0, maxMultiple: 0, verifiedCount: 1, total: 1 }} onUnits={() => {}} />,
+    );
+    // Above the note on a phone, to its left in the table.
+    expect(html).not.toMatch(/figures above/);
+    expect(html.match(/This line&#x27;s figures are for 1 unit until you confirm\./g)).toHaveLength(2);
+  });
+
+  it("formats multiples with thousands separators, as the amounts are", () => {
+    const html = renderToStaticMarkup(
+      <ResultsTable lineItems={[item("70450", 12345.67)]} summary={{ totalCharged: 0, maxMultiple: 12345.67, verifiedCount: 1, total: 1 }} />,
+    );
+    expect(html.match(/12,345\.67×/g)).toHaveLength(3); // the summary and both layouts
+    expect(html).not.toContain("12345.67");
+  });
+
   it("Unverified is styled neutral, not with the amber 'above' colours", () => {
     const html = renderToStaticMarkup(
       <ResultsTable lineItems={[item("99999", 9, false)]} summary={{ totalCharged: 0, maxMultiple: 0, verifiedCount: 0, total: 1 }} />,
@@ -112,7 +129,8 @@ describe("ResultsTable status bands", () => {
     );
     expect(html).toContain("What the labels mean");
     expect(html).toContain("under 2×");
-    expect(html).toContain("2× to 5×");
+    expect(html).not.toContain("2× to 5×");
+    expect(html).toContain("2× to under 5×");
     expect(html).toContain("5× or more");
   });
 

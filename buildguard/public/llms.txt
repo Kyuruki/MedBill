@@ -23,6 +23,6 @@ CDT codes are not covered.
 - Informational only; not legal, medical, or financial advice.
 - Not affiliated with, endorsed by, or connected to CMS, Medicare, or any insurer.
 - Medicare reference rates are a benchmark, not a statement of what a patient owes. Nearly
-  every US charge sits above the Medicare rate — negotiated commercial rates commonly run
-  around two to three times it — so a multiple above 1x is normal, not a finding. Only far
-  outliers are a prompt to request an itemized justification, and never an accusation.
+  every US charge sits above the Medicare rate — private insurers pay roughly
+  two to two and a half times it on average — so a multiple above 1x is normal, not a finding.
+  A charge at 2x or more is a reason to request an itemized justification, never an accusation.
