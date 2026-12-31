@@ -152,6 +152,31 @@ describe("ResultsTable status bands", () => {
     expect(statuses([{ ...li, units_confirmed: true }])).toEqual(["Far above reference"]);
   });
 
+  it("hint buttons include the line's code in their accessible name for both unique and repeated codes", () => {
+    const unique = renderToStaticMarkup(
+      <ResultsTable
+        lineItems={[{ ...item("85025", 11.58), units_hint: 3 }]}
+        summary={{ totalCharged: 0, maxMultiple: 0, verifiedCount: 1, total: 1 }}
+        onUnits={() => {}}
+      />,
+    );
+    expect(unique.match(/aria-label="Use 3 units for 85025"/g)).toHaveLength(2);
+    expect(unique.match(/aria-label="It&#x27;s 1 unit for 85025"/g)).toHaveLength(2);
+
+    const repeated = renderToStaticMarkup(
+      <ResultsTable
+        lineItems={[
+          { ...item("85025", 11.58), charged: 90, units_hint: 3 },
+          { ...item("85025", 11.58), charged: 90, units_hint: 3 },
+        ]}
+        summary={{ totalCharged: 0, maxMultiple: 0, verifiedCount: 2, total: 2 }}
+        onUnits={() => {}}
+      />,
+    );
+    expect(repeated.match(/aria-label="Use 3 units for 85025 charged \$90\.00, line 1 of 2"/g)).toHaveLength(2);
+    expect(repeated.match(/aria-label="It&#x27;s 1 unit for 85025 charged \$90\.00, line 2 of 2"/g)).toHaveLength(2);
+  });
+
   it("an unverified line says it isn't checked or in the letter", () => {
     const html = renderToStaticMarkup(
       <ResultsTable lineItems={[item("99999", 9, false)]} summary={{ totalCharged: 0, maxMultiple: 0, verifiedCount: 0, total: 1 }} />,

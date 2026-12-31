@@ -121,9 +121,9 @@ const HINT_BUTTON = "font-medium text-brand-700 underline underline-offset-2 hov
 function UnitsHint({ li, name, onUnits }) {
   if (!onUnits || !li.units_hint || li.units_confirmed || !li.found_in_fee_schedule) return null;
   const confirm = (e, units) => {
-    // These buttons go once pressed. From the keyboard (no click count), move focus to the line's
-    // Units box; a mouse or finger has no focus to keep, and focusing would open a phone's keypad.
-    if (e.detail !== 0) return onUnits(li.index, units);
+    // These buttons go once pressed. Keep focus on the line's Units box for keyboard and mouse
+    // clicks so focus doesn't fall to <body>; skip touch taps so a phone's keypad doesn't pop open.
+    if (e.detail !== 0 && e.nativeEvent?.pointerType === "touch") return onUnits(li.index, units);
     const box = e.currentTarget.closest("li, tr").querySelector("input");
     box.focus();
     flushSync(() => onUnits(li.index, units)); // the line gets shorter, which can move the box up
@@ -131,8 +131,8 @@ function UnitsHint({ li, name, onUnits }) {
     const header = document.querySelector("header").getBoundingClientRect().bottom;
     if (box.getBoundingClientRect().top < header + 8) box.scrollIntoView({ block: "center" });
   };
-  // The button's own words name it, unless another line has the same code and so the same buttons.
-  const label = (text) => (name === li.code ? undefined : `${text} for ${name}`);
+  // Always name the line in the accessible label, matching UnitsInput and repeated codes.
+  const label = (text) => `${text} for ${name}`;
   return (
     <div className="mt-2 rounded-md bg-warn-bg px-3 py-2 font-sans text-sm text-ink">
       <p>

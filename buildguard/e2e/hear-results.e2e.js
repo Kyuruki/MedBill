@@ -79,11 +79,11 @@ for (const viewport of [{ width: 320, height: 568 }, { width: 390, height: 844 }
       await expect(box(page, `Units for ${names[0]}`)).toHaveValue("1");
     });
 
-    test("a line whose code appears once keeps its short names", async ({ page }) => {
+    test("a line whose code appears once includes its code in its hint button names", async ({ page }) => {
       await showResults(page, [checked("85025", 90, 7.77, 3), checked("99213", 250, 91)]);
       await expect(box(page, "Units for 85025")).toHaveCount(1);
-      await expect(button(page, "Use 3 units")).toHaveCount(1);
-      await expect(button(page, "It's 1 unit")).toHaveCount(1);
+      await expect(button(page, "Use 3 units for 85025")).toHaveText("Use 3 units");
+      await expect(button(page, "It's 1 unit for 85025")).toHaveText("It's 1 unit");
     });
 
     test("new units are told once, after the typing stops, without moving focus", async ({ page }) => {
