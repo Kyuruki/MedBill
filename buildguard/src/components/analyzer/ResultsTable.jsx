@@ -211,24 +211,32 @@ const SETTLED_MS = 1500; // a pause this long means they've finished typing
 
 // For screen readers: how each line whose units were changed compares now, told once they settle.
 function useUnitsNews(lineItems, onUnits) {
-  const [changed, setChanged] = useState([]); // the lines not told yet, by index
+  const [changed, setChanged] = useState([]); // the lines not told yet, with their units and confirmation before editing
   const [halfTyped, setHalfTyped] = useState(false); // a box holds something that isn't a count yet
   const [news, setNews] = useState("");
   useEffect(() => {
     if (!changed.length || halfTyped) return;
     const t = setTimeout(() => {
-      const told = changed.map((index) => {
-        const li = lineItems[index];
-        const units = li.units === 1 ? "1 unit" : `${li.units} units`;
-        return `${lineName(lineItems, index)}, ${units}: ${multipleText(li)} the reference rate, ${STATUS[rowStatus(li)].label}.`;
-      });
-      setNews(told.join(" "));
+      const told = changed
+        .filter(({ index, units, check }) => {
+          const li = lineItems[index];
+          return (li.units || 1) !== units || (rowStatus(li) === "check") !== check;
+        })
+        .map(({ index }) => {
+          const li = lineItems[index];
+          const units = li.units === 1 ? "1 unit" : `${li.units} units`;
+          return `${lineName(lineItems, index)}, ${units}: ${multipleText(li)} the reference rate, ${STATUS[rowStatus(li)].label}.`;
+        });
+      if (told.length) setNews(told.join(" "));
       setChanged([]);
     }, SETTLED_MS);
     return () => clearTimeout(t);
   }, [changed, halfTyped, lineItems]);
   const change = (index, units) => {
-    setChanged((c) => [...c.filter((i) => i !== index), index]); // a new list each time, so the wait starts again
+    const li = lineItems[index];
+    const before = { index, units: li.units || 1, check: rowStatus(li) === "check" };
+    // Keep how each line stood before its first edit in this spell; move it to the end so the wait starts again.
+    setChanged((c) => [...c.filter((entry) => entry.index !== index), c.find((entry) => entry.index === index) ?? before]);
     onUnits(index, units);
   };
   return { news, onUnits: onUnits && change, onHalfTyped: setHalfTyped };

@@ -134,5 +134,37 @@ for (const viewport of [{ width: 320, height: 568 }, { width: 390, height: 844 }
           "85025 charged $45.50, 1 unit: 5.86× the reference rate, Far above reference.",
       ]);
     });
+
+    test("editing units away and back within 1.5s tells nothing when confirmation is unchanged, and still tells when it changed", async ({ page }) => {
+      const told = await showResults(page);
+      const plain = box(page, "Units for 99213");
+      await plain.fill("2");
+      await page.clock.runFor(400);
+      await plain.fill("1");
+      await page.clock.runFor(2000);
+      expect(await told()).toEqual([]);
+
+      // When a line is waiting for confirmation, ending back on 1 still confirms it and must be told.
+      const hinted = box(page, "Units for 85025 charged $90.00, line 1 of 2");
+      await hinted.fill("2");
+      await page.clock.runFor(400);
+      await hinted.fill("1");
+      await page.clock.runFor(2000);
+      expect(await told()).toEqual(["85025 charged $90.00, line 1 of 2, 1 unit: 11.58× the reference rate, Far above reference."]);
+
+      // Once confirmed, editing away and back to 1 within 1.5s tells nothing again.
+      await hinted.fill("2");
+      await page.clock.runFor(400);
+      await hinted.fill("1");
+      await page.clock.runFor(2000);
+      expect(await told()).toEqual([]);
+
+      // Mixed in the same pause: only the line that actually changed is told.
+      await plain.fill("2");
+      await plain.fill("1");
+      await box(page, "Units for 85025 charged $45.50").fill("3");
+      await page.clock.runFor(2000);
+      expect(await told()).toEqual(["85025 charged $45.50, 3 units: 1.95× the reference rate, Near reference."]);
+    });
   });
 }

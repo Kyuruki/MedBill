@@ -36,4 +36,13 @@ describe("text pages", () => {
     expect(llms).not.toMatch(/Only far outliers/);
     expect(llms).toContain("A charge at 2x or more is a reason to request an itemized justification");
   });
+
+  it("give non-overlapping ranges for Above and Far above", () => {
+    const texts = [STEPS[3].body, answer("How should I read the multiple next to each line?")];
+    for (const text of texts) {
+      expect(text).not.toContain("2× to 5×");
+      expect(text).toContain("2× to under 5×");
+      expect(text).toContain("5× or more");
+    }
+  });
 });

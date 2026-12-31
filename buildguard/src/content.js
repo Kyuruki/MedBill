@@ -123,7 +123,7 @@ export const STEPS = [
   {
     n: "04",
     title: "See how each line compares",
-    body: "Every line we can check shows what you were charged as a multiple of the Medicare reference rate, labelled Near (under 2×), Above (2× to 5×) or Far above (5× or more). If any are 2× or more, you can have an AI draft a letter asking for a review, from those figures only.",
+    body: "Every line we can check shows what you were charged as a multiple of the Medicare reference rate, labelled Near (under 2×), Above (2× to under 5×) or Far above (5× or more). If any are 2× or more, you can have an AI draft a letter asking for a review, from those figures only.",
   },
 ];
 
@@ -134,7 +134,7 @@ export const FAQ = [
   },
   {
     q: "How should I read the multiple next to each line?",
-    a: "It is the amount charged divided by the CMS Medicare reference rate for that code, so 3× means three times what Medicare pays. Almost every US bill sits above Medicare: private insurers pay roughly two to two and a half times Medicare on average. So a multiple on its own is not a problem. Each line is labelled: Near reference (under 2×) is below what private insurers typically pay; Above reference (2× to 5×) is around or above typical private prices and reasonable to ask about; Far above reference (5× or more) is an outlier worth questioning. Unverified means we don't have a Medicare rate we can fairly compare it with, so it wasn't checked. Check units means your bill may show several units on that line; confirm them to see its real comparison.",
+    a: "It is the amount charged divided by the CMS Medicare reference rate for that code, so 3× means three times what Medicare pays. Almost every US bill sits above Medicare: private insurers pay roughly two to two and a half times Medicare on average. So a multiple on its own is not a problem. Each line is labelled: Near reference (under 2×) is below what private insurers typically pay; Above reference (2× to under 5×) is around or above typical private prices and reasonable to ask about; Far above reference (5× or more) is an outlier worth questioning. Unverified means we don't have a Medicare rate we can fairly compare it with, so it wasn't checked. Check units means your bill may show several units on that line; confirm them to see its real comparison.",
   },
   {
     q: "Which charges go into the dispute letter?",
