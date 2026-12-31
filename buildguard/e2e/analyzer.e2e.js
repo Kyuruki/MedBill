@@ -2249,21 +2249,22 @@ test("the Units box focused by keyboard is clear of the header after its suggest
   expect(gap).toBeGreaterThanOrEqual(5);
 });
 
-for (const { how, width, hasTouch } of [
-  { how: "clicking", width: 1280, hasTouch: false },
-  { how: "tapping", width: 390, hasTouch: true },
+for (const { how, width, hasTouch, keepsFocus } of [
+  { how: "clicking", width: 1280, hasTouch: false, keepsFocus: true },
+  { how: "tapping", width: 390, hasTouch: true, keepsFocus: false },
 ]) {
   test.describe(`${how} a units suggestion`, () => {
     test.use({ viewport: { width, height: 800 }, hasTouch });
-    test("doesn't move focus into the Units box", async ({ page }) => {
+    test(keepsFocus ? "keeps focus on the Units box" : "doesn't move focus into the Units box", async ({ page }) => {
       mockApi(page, "analyze", { json: result([{ ...ANALYZE_OK.line_items[1], units_hint: 3 }]) });
       await upload(page);
       await page.getByRole("button", { name: "Analyze bill" }).click();
-      const use = page.getByRole("button", { name: "Use 3 units" }).locator("visible=true");
+      const use = page.getByRole("button", { name: "Use 3 units for 70450" }).locator("visible=true");
       await (hasTouch ? use.tap() : use.click());
       const box = page.getByLabel("Units for 70450").locator("visible=true");
       await expect(box).toHaveValue("3");
-      await expect(box).not.toBeFocused();
+      if (keepsFocus) await expect(box).toBeFocused();
+      else await expect(box).not.toBeFocused();
     });
   });
 }
